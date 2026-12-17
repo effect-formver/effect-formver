@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { expect, it } from "@effect/vitest"
-import * as fc from "fast-check"
+import { Schema } from "effect"
 
 // Literal counts have to reach TypeScript before erasure. This fixture is
 // typechecked in an isolated project under the package root and never executed.
@@ -27,26 +27,34 @@ function checkTypes(source: string) {
   }
 }
 
+function checkBudget(inner: number, outer: number) {
+  const maximum = (inner + 1) * (outer + 1)
+  checkTypes(`
+    import { Effect } from "effect"
+    import * as V from "effect-formver"
+
+    declare const request: Effect.Effect<string, "timeout">
+    const workflow = request.pipe(
+      V.operation("request"),
+      V.retry({ times: ${inner} }),
+      V.retry({ times: ${outer} }),
+    )
+    workflow.pipe(V.assertAtMost("request", ${maximum}))
+    workflow.pipe(V.assertExactly("request", ${maximum}, { on: "failure" }))
+    // @ts-expect-error All attempts may fail, so one fewer is insufficient.
+    workflow.pipe(V.assertAtMost("request", ${maximum - 1}))
+  `)
+}
+
 // A single fallible leaf nested under two retry policies fits in 8 x 8 calls.
-const retries = fc.integer({ min: 0, max: 7 })
+const Retries = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 7 }))
 
-it("nested retry exhaustion reaches exactly the product of the attempt counts", { timeout: 30_000 }, () =>
-  fc.assert(fc.property(retries, retries, (inner, outer) => {
-    const maximum = (inner + 1) * (outer + 1)
-    checkTypes(`
-      import { Effect } from "effect"
-      import * as V from "effect-formver"
-
-      declare const request: Effect.Effect<string, "timeout">
-      const workflow = request.pipe(
-        V.operation("request"),
-        V.retry({ times: ${inner} }),
-        V.retry({ times: ${outer} }),
-      )
-      workflow.pipe(V.assertAtMost("request", ${maximum}))
-      workflow.pipe(V.assertExactly("request", ${maximum}, { on: "failure" }))
-      // @ts-expect-error All attempts may fail, so one fewer is insufficient.
-      workflow.pipe(V.assertAtMost("request", ${maximum - 1}))
-    `)
-  }), { numRuns: 12, examples: [[0, 0], [7, 7]] }),
+it.prop(
+  "nested retry exhaustion reaches exactly the product of the attempt counts",
+  { inner: Retries, outer: Retries },
+  ({ inner, outer }) => checkBudget(inner, outer),
+  { timeout: 30_000, arbitrary: { runs: 12 } },
 )
+
+it("zero retries allow exactly one attempt", () => checkBudget(0, 0))
+it("nested retries can reach the 64-call limit", () => checkBudget(7, 7))

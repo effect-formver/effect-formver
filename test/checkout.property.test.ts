@@ -1,17 +1,16 @@
 import { expect, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import * as V from "effect-formver"
-import * as fc from "fast-check"
 
 // One charge followed, if approved, by up to three attempts to save.
-const attempt = fc.record({
-  approved: fc.boolean(),
-  saves: fc.array(fc.boolean(), { minLength: 3, maxLength: 3 }),
+const Attempt = Schema.Struct({
+  approved: Schema.Boolean,
+  saves: Schema.Tuple([Schema.Boolean, Schema.Boolean, Schema.Boolean]),
 })
-const exhausted = { approved: true, saves: [false, false, false] }
+const Plan = Schema.Tuple([Attempt, Attempt, Attempt])
 
-it("nested retries stop at the first saved receipt and skip saves after a decline", () =>
-  fc.assert(fc.property(fc.tuple(attempt, attempt, attempt), async (plan) => {
+function checkCheckout(plan: typeof Plan.Type) {
+  return Effect.gen(function* () {
     const calls: string[] = []
     let round = -1
     let saveIndex = 0
@@ -32,10 +31,10 @@ it("nested retries stop at the first saved receipt and skip saves after a declin
       V.assertAtLeast("save", 1, { on: "success" }),
       V.assertAtMost("save", 9),
     )
-    const outcome = await Effect.runPromise(Effect.match(checkout, {
+    const outcome = yield* Effect.match(checkout, {
       onSuccess: value => value,
       onFailure: error => error,
-    }))
+    })
 
     // Derive the expected trace directly from the plan, without using Effect.
     const expected: string[] = []
@@ -52,8 +51,17 @@ it("nested retries stop at the first saved receipt and skip saves after a declin
       }
     }
     expect({ calls, outcome }).toEqual({ calls: expected, outcome: result })
-  }), {
-    numRuns: 100,
-    examples: [[[exhausted, exhausted, exhausted]]],
-  }),
+  })
+}
+
+it.effect.prop(
+  "nested retries stop at the first saved receipt and skip saves after a decline",
+  { plan: Plan },
+  ({ plan }) => checkCheckout(plan),
+  { arbitrary: { runs: 100 } },
 )
+
+it.effect("three approved charges can exhaust all nine saves", () => {
+  const exhausted = { approved: true, saves: [false, false, false] } as const
+  return checkCheckout([exhausted, exhausted, exhausted])
+})

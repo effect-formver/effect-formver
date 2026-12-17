@@ -13,12 +13,12 @@ bun run example    # execute the typed checkout locally
 
 ## Property tests
 
-Run just the [fast-check](https://fast-check.dev/) properties with `bun run vitest run test/*.property.test.ts`.
+Run the property tests with `bun run vitest run test/*.property.test.ts`. The `@effect/vitest` helpers derive [native Effect generators](https://effect.website/docs/v4/schema/arbitrary) from the input schemas.
 
-- [Checkout execution](test/checkout.property.test.ts) checks 100 plans of approvals, declines and receipt failures against the call order and final result of real Effect workflows.
-- [Compiler budgets](test/budgets.property.test.ts) checks 12 pairs of retry limits, including zero retries and the 64-call boundary. Each case runs the local TypeScript compiler on a temporary fixture. It checks the exact count on failure and rejects a budget one call too small.
+- [Checkout execution](test/checkout.property.test.ts) uses `it.effect.prop` to check 100 generated plans against the call order and final result of real Effect workflows. A separate test exhausts all nine saves.
+- [Compiler budgets](test/budgets.property.test.ts) uses `it.prop` to check 12 generated pairs of retry limits. Separate tests cover zero retries and the 64-call boundary. Each case runs the local TypeScript compiler on a temporary fixture to check the exact count on failure and reject a budget one call too small.
 
-On failure, fast-check prints a counterexample, seed and path. To replay it, add the reported `seed` and `path` to the failing property's `fc.assert` options alongside `numRuns`, then rerun the test. Remove those replay settings afterward.
+On failure, copy the entire token after `Replay:` into the failing test's options as a string, e.g. `arbitrary: { replay: '<token>' }`. Rerun the test, then restore `runs` to resume generation.
 
 ## Choose which completions to check
 
