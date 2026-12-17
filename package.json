@@ -2,24 +2,18 @@
   "name": "effect-formver",
   "private": true,
   "type": "module",
-  "exports": {
-    ".": "./src/index.ts",
-    "./source": "./src/verify.ts"
-  },
+  "exports": "./src/index.ts",
   "packageManager": "bun@1.4.5",
   "scripts": {
     "test": "vitest run && bun run typecheck",
     "typecheck": "tsc --noEmit",
-    "example": "bun examples/typed-checkout.ts",
-    "example:source": "bun examples/checkout.ts"
+    "example": "bun examples/typed-checkout.ts"
   },
   "dependencies": {
-    "@typescript/typescript6": "6.0.2",
     "effect": "^3.22.4"
   },
   "devDependencies": {
     "@effect/vitest": "^0.30.1",
-    "@types/bun": "1",
     "typescript": "^7.0.2",
     "vitest": "^4.0.0"
   }

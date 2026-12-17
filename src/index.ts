@@ -50,9 +50,13 @@ export function andThen<Right extends Workflow>(next: Right) {
   >
 }
 
+// Keep the first oversized trace for Bounded to reject. Expanding the rest
+// would make the compiler build thousands of tuple entries for a known error.
 type Attempts<Steps extends Trace, Times extends number, Done extends 1[] = [], Out extends Trace = []> =
-  Done["length"] extends Times ? [...Out, ...Steps]
-    : Attempts<Steps, Times, [...Done, 1], [...Out, ...Steps]>
+  Out["length"] extends Bound
+    ? Done["length"] extends Times ? [...Out, ...Steps]
+      : Attempts<Steps, Times, [...Done, 1], [...Out, ...Steps]>
+    : Out
 
 type Retried<W extends Workflow, Times extends number> =
   W extends Tracked<unknown, infer E, unknown, infer Steps>
@@ -69,9 +73,9 @@ export function retry<const Times extends Bound>({ times }: { times: Times & Sin
 
 type Check<W extends Workflow, Name extends string, Limit extends number> =
   [Name] extends [W[typeof calls][number]]
-    ? Count<W[typeof calls], Name> extends infer Total extends number
-      ? [Total] extends [UpTo<Limit>] ? unknown
-        : { error: `${Name} may run ${Total} times (budget: ${Limit})` }
+    ? Exclude<Count<W[typeof calls], Name>, UpTo<Limit>> extends infer OverBudget extends number
+      ? [OverBudget] extends [never] ? unknown
+        : { error: `${Name} may run ${OverBudget} times (budget: ${Limit})` }
       : never
     : { error: `Unknown operation: ${Name}` }
 
