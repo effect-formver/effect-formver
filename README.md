@@ -21,7 +21,7 @@ A failed attempt counts too. Two invocations alone cannot establish whether two 
 ## API
 
 ```ts
-import { Effect } from "effect"
+import { Effect, pipe } from "effect"
 import { verify } from "./src/verify"
 
 const source = `
@@ -29,11 +29,15 @@ const source = `
   declare const charge: Effect.Effect<void, string>
   export const workflow = Effect.retry(charge, { times: 2 })
 `
-const verdict = await Effect.runPromise(verify({ source, target: "charge", budget: 3 }))
+const verdict = await pipe(
+  source,
+  verify({ target: "charge", budget: 3 }),
+  Effect.runPromise,
+)
 // { _tag: "Proven", maximum: 3 }
 ```
 
-`verify` returns an Effect yielding a verdict discriminated by `_tag`. **Proven** includes the exact modeled maximum, **Violated** includes a possible execution path over budget, and **Unknown** includes a reason. A budget must be a non-negative safe integer.
+`verify({ target, budget })` builds a reusable function from source text to an Effect. The Effect yields a verdict discriminated by `_tag`. **Proven** includes the exact modeled maximum, **Violated** includes a possible execution path over budget, and **Unknown** includes a reason. A budget must be a non-negative safe integer.
 
 ## Scope and proof
 

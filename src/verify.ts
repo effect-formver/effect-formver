@@ -1,8 +1,7 @@
 import { Effect } from "effect"
 import ts from "typescript"
 
-interface Request {
-  source: string
+interface Options {
   target: string
   budget: number
 }
@@ -12,18 +11,19 @@ export type Verdict =
   | { _tag: "Violated"; path: string[] }
   | { _tag: "Unknown"; reason: string }
 
-export function verify(request: Request): Effect.Effect<Verdict> {
-  return Effect.sync(() => {
-    try {
-      return analyze(request)
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) throw error
-      return { _tag: "Unknown" as const, reason: error.message }
-    }
-  })
+export function verify(options: Options) {
+  return (source: string): Effect.Effect<Verdict> =>
+    Effect.sync(() => {
+      try {
+        return analyze(source, options)
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error
+        return { _tag: "Unknown" as const, reason: error.message }
+      }
+    })
 }
 
-function analyze({ source, target, budget }: Request): Verdict {
+function analyze(source: string, { target, budget }: Options): Verdict {
   if (!Number.isSafeInteger(budget) || budget < 0) {
     return { _tag: "Unknown", reason: "Expected a non-negative safe integer budget" }
   }

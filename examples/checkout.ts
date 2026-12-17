@@ -1,8 +1,10 @@
-import { Effect } from "effect"
+import { Effect, pipe } from "effect"
 import { verify } from "../src/verify"
+
+const checkCharge = verify({ target: "charge", budget: 1 })
 
 for (const file of ["retry-checkout.ts", "retry-save.ts"]) {
   const source = await Bun.file(`${import.meta.dir}/${file}`).text()
-  const verdict = await Effect.runPromise(verify({ source, target: "charge", budget: 1 }))
+  const verdict = await pipe(source, checkCharge, Effect.runPromise)
   console.log(file, verdict)
 }
