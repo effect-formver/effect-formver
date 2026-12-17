@@ -1,13 +1,24 @@
 # effect-formver
 
-Check how often an operation runs in an Effect v3 workflow with TypeScript 7+. Label leaf Effects, compose them, then check the counts at the end of the pipeline. The result is an ordinary runnable Effect.
+Check how often an operation runs in an Effect v4 workflow with TypeScript 7+. Label leaf Effects, compose them, then check the counts at the end of the pipeline. The result is an ordinary runnable Effect.
+
+Use Bun for package management and scripts. The test suite uses Vitest 5 under Node (22.12+, 24 or 26+).
 
 ```sh
 bun install --frozen-lockfile
-bun run test       # Vitest followed by the compiler checks
+bun run test       # unit and property tests, then the compiler checks
 bun run typecheck  # compiler checks only
 bun run example    # execute the typed checkout locally
 ```
+
+## Property tests
+
+Run just the [fast-check](https://fast-check.dev/) properties with `bun run vitest run test/*.property.test.ts`.
+
+- [Checkout execution](test/checkout.property.test.ts) checks 100 plans of approvals, declines and receipt failures against the call order and final result of real Effect workflows.
+- [Compiler budgets](test/budgets.property.test.ts) checks 12 pairs of retry limits, including zero retries and the 64-call boundary. Each case runs the local TypeScript compiler on a temporary fixture. It checks the exact count on failure and rejects a budget one call too small.
+
+On failure, fast-check prints a counterexample, seed and path. To replay it, add the reported `seed` and `path` to the failing property's `fc.assert` options alongside `numRuns`, then rerun the test. Remove those replay settings afterward.
 
 ## Choose which completions to check
 

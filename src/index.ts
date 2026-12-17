@@ -87,9 +87,9 @@ export function andThen<Right extends Workflow>(next: Right) {
   return <Left extends Workflow>(
     self: Left & Bounded<[...Left[typeof calls], ...Right[typeof calls]]>,
   ) => Effect.flatMap(self, () => next) as Tracked<
-    Effect.Effect.Success<Right>,
-    Effect.Effect.Error<Left | Right>,
-    Effect.Effect.Context<Left | Right>,
+    Effect.Success<Right>,
+    Effect.Error<Left | Right>,
+    Effect.Services<Left | Right>,
     [...Left[typeof calls], ...Right[typeof calls]],
     Sequence<Paths<Left>, Paths<Right>>
   >
@@ -120,7 +120,7 @@ type RetryPaths<P extends Outcomes, Times extends number, Tried extends 1[] = []
 export function retry<const Times extends Bound>({ times }: { times: Times & Single<Times> }) {
   return <W extends Workflow>(self: W & Bounded<Retried<W, Times>>) =>
     Effect.retry(self, { times }) as Tracked<
-      Effect.Effect.Success<W>, Effect.Effect.Error<W>, Effect.Effect.Context<W>, Retried<W, Times>,
+      Effect.Success<W>, Effect.Error<W>, Effect.Services<W>, Retried<W, Times>,
       RetryPaths<Paths<W>, Times>
     >
 }
