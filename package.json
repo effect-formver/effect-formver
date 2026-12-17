@@ -7,7 +7,7 @@
   "scripts": {
     "test": "vitest run && bun run typecheck",
     "typecheck": "tsc --noEmit",
-    "example": "bun examples/typed-checkout.ts"
+    "example": "bun examples/workflows/checkout.ts"
   },
   "dependencies": {
     "effect": "^3.22.4"

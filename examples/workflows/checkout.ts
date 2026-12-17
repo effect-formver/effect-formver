@@ -8,11 +8,13 @@ const save = Effect.suspend(() => {
   return attempts === 1 ? Effect.fail("offline") : Effect.succeed("receipt saved")
 }).pipe(V.operation("save"))
 
-const chargeOnce = V.assertAtMost("charge", 1)
+export const chargeOnce = V.assertAtMost("charge", 1)
 export const checkout = pipe(
   charge,
   V.andThen(save.pipe(V.retry({ times: 1 }))),
   chargeOnce,
+  V.assertAtLeast("save", 1, { on: "success" }),
+  V.assertExactly("save", 2, { on: "failure" }),
 )
 
 // Move retry outside andThen to see the compiler reject chargeOnce.
