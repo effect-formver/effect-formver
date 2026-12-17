@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import ts from "typescript"
+import ts from "@typescript/typescript6"
 
 interface Options {
   target: string

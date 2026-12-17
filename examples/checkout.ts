@@ -1,5 +1,5 @@
 import { Effect, pipe } from "effect"
-import { verify } from "../src/verify"
+import { verify } from "effect-formver/source"
 
 const checkCharge = verify({ target: "charge", budget: 1 })
 

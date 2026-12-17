@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import { Effect, pipe } from "effect"
-import { verify } from "../src/verify"
+import { verify } from "effect-formver/source"
 
 const source = (expression: string) => `
   import { Effect } from "effect"
