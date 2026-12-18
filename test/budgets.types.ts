@@ -81,3 +81,12 @@ expectTypeOf<V.Calls<typeof afterSelection>>().toEqualTypeOf<{ charge: 0 | 1; sa
 
 const nested = retried.pipe(V.retry({ times: 1 }))
 expectTypeOf<V.Calls<typeof nested>>().toEqualTypeOf<{ charge: 0 | 4; save: 0 | 4 }>()
+
+// A passed budget closes the workflow. Reopening it must be deliberate.
+const checked = checkout.pipe(chargeOnce)
+// @ts-expect-error A native retry must not silently invalidate the budget.
+checked.pipe(Effect.retry({ times: 1 }))
+// @ts-expect-error A tracked retry also belongs before the assertion.
+checked.pipe(V.retry({ times: 1 }))
+expectTypeOf<V.Calls<typeof checked>>().toEqualTypeOf<{ charge: 1; save: 1 }>()
+expectTypeOf(checked.effect).toEqualTypeOf<typeof checkout>()

@@ -15,5 +15,5 @@ for (const offline of [true, false]) {
   page.pipe(V.assertAtLeast("network", 1, { on: "success" }))
 
   console.log(offline ? "offline" : "online")
-  await Effect.runPromise(page)
+  await Effect.runPromise(page.effect)
 }

@@ -2,21 +2,35 @@ import { expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 import * as V from "effect-formver"
 
-it.effect("retries only the save and returns its result after a typed failure", () =>
+it.effect("charges once and passes the payment ID to both save attempts", () =>
   Effect.gen(function* () {
     const calls: string[] = []
-    const charge = Effect.sync(() => { calls.push("charge") }).pipe(V.operation("charge"))
-    const save = Effect.suspend(() => {
-      calls.push("save")
-      return calls.length === 2 ? Effect.fail("offline") : Effect.succeed("receipt")
-    }).pipe(V.operation("save"))
-
+    const charge = Effect.sync(() => {
+      calls.push("charge")
+      return { id: 42 }
+    }).pipe(V.operation("charge"))
     const checkout = charge.pipe(
-      V.andThen(save.pipe(V.retry({ times: 1 }))),
-      V.assertAtMost("charge", 1),
+      V.flatMap(payment => Effect.suspend(() => {
+        calls.push(`save ${payment.id}`)
+        return calls.length === 2 ? Effect.fail("offline") : Effect.succeed("receipt")
+      }).pipe(V.operation("save"), V.retry({ times: 1 }))),
+      V.assertExactly("charge", 1),
+      V.assertBetween("save", 1, 2),
     )
     expect(calls).toEqual([])
-    expect(yield* checkout).toBe("receipt")
-    expect(calls).toEqual(["charge", "save", "save"])
+    expect(yield* checkout.effect).toBe("receipt")
+    expect(calls).toEqual(["charge", "save 42", "save 42"])
+  }),
+)
+
+it.effect("recovers a typed save failure with a refund for that payment", () =>
+  Effect.gen(function* () {
+    const checkout = Effect.succeed({ id: 42 }).pipe(
+      V.operation("charge"),
+      V.flatMap(({ id }) => Effect.fail({ id, reason: "offline" }).pipe(V.operation("save"))),
+      V.catch(error => Effect.succeed(error.id).pipe(V.operation("refund"))),
+      V.assertExactly("refund", 1, { on: "success" }),
+    )
+    expect(yield* checkout.effect).toBe(42)
   }),
 )

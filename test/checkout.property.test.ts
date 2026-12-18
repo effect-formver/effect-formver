@@ -31,7 +31,7 @@ function checkCheckout(plan: typeof Plan.Type) {
       V.assertAtLeast("save", 1, { on: "success" }),
       V.assertAtMost("save", 9),
     )
-    const outcome = yield* Effect.match(checkout, {
+    const outcome = yield* Effect.match(checkout.effect, {
       onSuccess: value => value,
       onFailure: error => error,
     })

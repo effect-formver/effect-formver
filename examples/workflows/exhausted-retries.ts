@@ -19,7 +19,7 @@ const refresh = read.pipe(
 // @ts-expect-error No successful completion exists to check.
 refresh.pipe(V.assertAtLeast("publish", 1, { on: "success" }))
 
-const outcome = await Effect.runPromise(Effect.match(refresh, {
+const outcome = await Effect.runPromise(Effect.match(refresh.effect, {
   onFailure: error => error,
   onSuccess: status => status,
 }))

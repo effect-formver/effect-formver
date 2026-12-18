@@ -14,4 +14,4 @@ const safe = charge.pipe(V.andThen(save.pipe(V.retry({ times: 1 }))), once)
 // @ts-expect-error Retrying the whole sequence could charge twice.
 charge.pipe(V.andThen(save), V.retry({ times: 1 }), once)
 
-console.log(await Effect.runPromise(safe), attempts) // saved 2
+console.log(await Effect.runPromise(safe.effect), attempts) // saved 2

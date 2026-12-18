@@ -1,27 +1,32 @@
-import { Effect } from "effect"
+import { Effect, Pipeable } from "effect"
 
 // The trace exists only in the type system. Its order is for composition,
 // not a prediction of which attempts will actually run.
 declare const calls: unique symbol
 type Trace = readonly string[]
 declare const paths: unique symbol
+declare const events: unique symbol
 
 // Each entry holds possible invocation counts as tuple lengths. A missing
 // label counts as zero. An impossible outcome is never, not an empty tuple.
 type Counts = Record<string, 1[]>
 type Outcomes = { success: Counts; failure: Counts }
 type Get<C, Name> = C extends Counts ? Name extends keyof C ? C[Name] : [] : never
+/** Opaque path evidence retained when a consumer exports a workflow. */
+export type History<T> = { readonly [events]: T }
+type EventOf<C> = C extends History<infer T> ? T : unknown
+type Invocation<Name extends string> = Record<Name, [1]> & History<Name>
 type Leaf<A, E, Name extends string> = {
-  success: [A] extends [never] ? never : Record<Name, [1]>
-  failure: [E] extends [never] ? never : Record<Name, [1]>
+  success: [A] extends [never] ? never : Invocation<Name>
+  failure: [E] extends [never] ? never : Invocation<Name>
 }
 
 // keyof on a union would drop labels absent from any early exit.
-type Keys<C> = C extends Counts ? keyof C : never
-type Add<L extends Counts, R extends Counts> =
+type Keys<C> = C extends Counts ? keyof C & string : never
+type Add<L extends Counts, R extends Counts, H = [EventOf<L>, EventOf<R>]> =
   [L] extends [never] ? never : [R] extends [never] ? never : {
     [K in Keys<L> | Keys<R>]: [...Get<L, K>, ...Get<R, K>]
-  }
+  } & History<H>
 
 type Sequence<L extends Outcomes, R extends Outcomes> =
   L extends Outcomes ? R extends Outcomes ? {
@@ -61,8 +66,26 @@ type Maximum<N extends number> = Exclude<N, Smaller<N>>
 type Upper<P extends Outcomes, Name extends string> =
   P extends Outcomes ? Maximum<Get<P[keyof Outcomes], Name>["length"]> : never
 
+/** Further assertions are allowed. Access .effect explicitly to run or reopen. */
+class Checked<W extends Workflow> extends Pipeable.Class {
+  readonly effect: W
+  constructor(effect: W) {
+    super()
+    this.effect = effect
+  }
+}
+export type { Checked }
+
+type Input = Workflow | Checked<Workflow>
+type Unwrap<I extends Input> = I extends Checked<infer W> ? W : Extract<I, Workflow>
+
+function checked<W extends Workflow>(self: W | Checked<W>): Checked<W> {
+  return self instanceof Checked ? self : new Checked(self)
+}
+
 /** Inspect all per-operation upper bounds, e.g. Calls<typeof checkout>. */
-export type Calls<W extends Workflow> = {
+export type Calls<I extends Input> = Bounds<Unwrap<I>>
+type Bounds<W extends Workflow> = {
   [Name in W[typeof calls][number]]: Upper<Paths<W>, Name>
 }
 
@@ -108,13 +131,23 @@ type Retried<W extends Workflow, Times extends number> =
     ? [E] extends [never] ? Steps : Steps extends Trace ? Attempts<Steps, Times> : never
     : never
 
-// Only the first and last possible successes are needed for interval checks.
-// Failure exhausts every attempt. Keep a selected workflow fixed across retries.
-type RetryPaths<P extends Outcomes, Times extends number, Tried extends 1[] = [], Prior extends Counts = {}> =
-  P extends Outcomes ? Tried["length"] extends Times ? {
-    success: P["success"] | Add<Prior, P["success"]>
-    failure: Add<Prior, P["failure"]>
-  } : RetryPaths<P, Times, [...Tried, 1], Add<Prior, P["failure"]>> : never
+// Add failed attempts in powers of two to keep the type tree shallow.
+type Pairs<T extends 1[], Half extends 1[] = []> =
+  T extends [1, 1, ...infer Rest extends 1[]] ? Pairs<Rest, [...Half, 1]> : [Half, T]
+
+type Repeat<F extends Counts, N extends 1[]> =
+  N extends [] ? History<[]> : N extends [1] ? F
+  : Pairs<N> extends [infer Half extends 1[], infer Extra]
+    ? Extra extends [] ? Repeat<Add<F, F>, Half> : Add<F, Repeat<Add<F, F>, Half>>
+    : never
+
+// First and last successes cover count extrema. A shorter sequence of failures
+// has the same first-occurrence order if its last failure is repeated.
+type RetryPaths<P extends Outcomes, Times extends number, Tried extends 1[] = []> =
+  Tried["length"] extends Times ? P extends Outcomes ? {
+    success: P["success"] | Add<Repeat<P["failure"], Tried>, P["success"]>
+    failure: Add<Repeat<P["failure"], Tried>, P["failure"]>
+  } : never : RetryPaths<P, Times, [...Tried, 1]>
 
 /** Retry typed failures up to times additional times. Keep times a literal. */
 export function retry<const Times extends Bound>({ times }: { times: Times & Single<Times> }) {
@@ -138,15 +171,15 @@ type Check<W extends Workflow, Name extends string, O extends On, Allowed extend
 
 /** A reusable pipe step. Naming it lets consumers export rules in declarations. */
 export interface Assertion<Name extends string, O extends On, Allowed extends number, Rule extends string> {
-  <W extends Workflow>(self: W & Check<NoInfer<W>, Name, O, Allowed, Rule>): W
+  <W extends Workflow>(self: (W | Checked<W>) & Check<NoInfer<W>, Name, O, Allowed, Rule>): Checked<W>
 }
 
 function assertion<Name extends string, O extends On, Allowed extends number, Rule extends string>():
   Assertion<Name, O, Allowed, Rule> {
-  return self => self
+  return checked
 }
 
-/** Check a maximum invocation count. At runtime the assertion is identity. */
+/** Check a maximum invocation count. */
 export function assertAtMost<const Name extends string, const Limit extends Bound, O extends On = "all">(
   _name: Name & Label<Name>,
   _limit: Limit & Single<Limit>,
@@ -194,3 +227,122 @@ export function assertBetween<
 ) {
   return assertion<Name, O, AtLeast<Min> & UpTo<Max>, `range: ${Min}..${Max}`>()
 }
+
+// A callback can choose a different branch on each attempt. Keep both outcomes
+// together so a failed choice can be followed by a different successful one.
+type Dynamic<W extends Workflow> = {
+  success: Paths<W>["success"]
+  failure: Paths<W>["failure"]
+}
+
+type FlatMapped<Left extends Workflow, Right extends Workflow> = Tracked<
+  Effect.Success<Right>,
+  Effect.Error<Left | Right>,
+  Effect.Services<Left | Right>,
+  [...Left[typeof calls], ...Right[typeof calls]],
+  Sequence<Paths<Left>, Dynamic<Right>>
+>
+
+// Infer inline callbacks from pipe. Without an upstream type, defer checking
+// to the second overload, which infers the workflow when the step is applied.
+type Inline<L, Handler> = Workflow extends L ? never : Handler
+type Within<L extends Workflow, R extends Workflow> = L & Bounded<[...L[typeof calls], ...R[typeof calls]]>
+
+/** Build the next tracked step from the previous success. */
+export function flatMap<L extends Workflow, R extends Workflow>(next: Inline<L, (value: Effect.Success<L>) => R>):
+  (self: Within<L, R>) => FlatMapped<L, R>
+export function flatMap<A, R extends Workflow>(next: (value: A) => R):
+  <L extends Tracked<A, unknown, unknown, Trace>>(self: Within<L, R>) => FlatMapped<L, R>
+export function flatMap<A>(next: (value: A) => Workflow): unknown {
+  return (self: Effect.Effect<A, unknown, unknown>) => Effect.flatMap(self, next)
+}
+
+type Recover<L extends Outcomes, R extends Outcomes> =
+  L extends Outcomes ? {
+    success: L["success"] | Add<L["failure"], R["success"]>
+    failure: Add<L["failure"], R["failure"]>
+  } : never
+
+type Recovered<L extends Workflow, R extends Workflow> = Tracked<
+  Effect.Success<L | R>,
+  Effect.Error<R>,
+  Effect.Services<L | R>,
+  [...L[typeof calls], ...R[typeof calls]],
+  Recover<Paths<L>, Dynamic<R>>
+>
+
+/** Handle a typed failure, preserving calls made before recovery. */
+function recover<L extends Workflow, R extends Workflow>(handler: Inline<L, (error: Effect.Error<L>) => R>):
+  (self: Within<L, R>) => Recovered<L, R>
+function recover<E, R extends Workflow>(handler: (error: E) => R):
+  <L extends Tracked<unknown, E, unknown, Trace>>(self: Within<L, R>) => Recovered<L, R>
+function recover<E>(handler: (error: E) => Workflow): unknown {
+  return (self: Effect.Effect<unknown, E, unknown>) => Effect.catch(self, handler)
+}
+export { recover as catch }
+
+type Match<L extends Outcomes, S extends Outcomes, F extends Outcomes> =
+  L extends Outcomes ? {
+    [K in keyof Outcomes]: Add<L["success"], S[K]> | Add<L["failure"], F[K]>
+  } : never
+
+type Handlers<A, E, S, F> = { onSuccess: (value: A) => S; onFailure: (error: E) => F }
+type Matched<L extends Workflow, S extends Workflow, F extends Workflow> = Tracked<
+  Effect.Success<S | F>,
+  Effect.Error<S | F>,
+  Effect.Services<L | S | F>,
+  [...L[typeof calls], ...(S | F)[typeof calls]],
+  Match<Paths<L>, Dynamic<S>, Dynamic<F>>
+>
+
+/** Select exactly one handler from the upstream outcome. */
+export function matchEffect<L extends Workflow, S extends Workflow, F extends Workflow>(
+  handlers: Inline<L, Handlers<Effect.Success<L>, Effect.Error<L>, S, F>>,
+): (self: Within<L, S | F>) => Matched<L, S, F>
+export function matchEffect<A, E, S extends Workflow, F extends Workflow>(
+  handlers: Handlers<A, E, S, F>,
+): <L extends Tracked<A, E, unknown, Trace>>(self: Within<L, S | F>) => Matched<L, S, F>
+export function matchEffect<A, E>(handlers: Handlers<A, E, Workflow, Workflow>): unknown {
+  return (self: Effect.Effect<A, E, unknown>) => Effect.matchEffect(self, handlers)
+}
+
+// Project the event tree onto two labels only when a relation is checked.
+// Keep just the first occurrence of each. There are five possible summaries,
+// regardless of how many distinct paths or attempts the workflow contains.
+type Word = "" | "a" | "b" | "ab" | "ba"
+type Join<L, R> = L extends "" ? R
+  : L extends "a" ? R extends "" | "a" ? L : "ab"
+  : L extends "b" ? R extends "" | "b" ? L : "ba"
+  : L
+
+type Words<T, A, B> = T extends [infer L, infer R] ? Join<Words<L, A, B>, Words<R, A, B>>
+  : T extends [] ? ""
+  : T extends string ? T extends A ? "a" : T extends B ? "b" : ""
+  : Word
+
+type Relation<W extends Workflow, A, B, O extends On, Forbidden> =
+  [A | B] extends [W[typeof calls][number]]
+    ? [Paths<W>[O extends "all" ? keyof Outcomes : O]] extends [never]
+      ? { error: `No completion for ${O}` }
+      : [Extract<Words<EventOf<Paths<W>[O extends "all" ? keyof Outcomes : O]>, A, B>, Forbidden>] extends [never]
+        ? unknown : { error: "Operation relation can be violated" }
+    : { error: "Unknown operation" }
+
+export interface RelationAssertion<A extends string, B extends string, O extends On, Forbidden extends Word> {
+  <W extends Workflow>(self: (W | Checked<W>) & Relation<NoInfer<W>, A, B, O, Forbidden>): Checked<W>
+}
+
+function relation<Forbidden extends Word>() {
+  return <const A extends string, const B extends string, O extends On = "all">(
+    _first: A & Label<A>, _second: B & Label<B> & Exclude<B, A>, _options?: { on: O },
+  ): RelationAssertion<A, B, O, Forbidden> => checked
+}
+
+/** Every invocation of second must have an earlier invocation of first. */
+export const assertBefore = relation<"b" | "ba">()
+
+/** If first runs, second must run on the same path, in either order. */
+export const assertImplies = relation<"a">()
+
+/** The two operations must never both run on a single selected path. */
+export const assertExclusive = relation<"ab" | "ba">()

@@ -1,23 +1,27 @@
-import { Effect, pipe } from "effect"
+import { Effect } from "effect"
 import * as V from "effect-formver"
 
-const charge = Effect.sync(() => console.log("charge")).pipe(V.operation("charge"))
-let attempts = 0
-const save = Effect.suspend(() => {
-  console.log("save", ++attempts)
-  return attempts === 1 ? Effect.fail("offline") : Effect.succeed("receipt saved")
-}).pipe(V.operation("save"))
+const charge = Effect.sync(() => {
+  console.log("charge")
+  return { id: "pay-42" }
+}).pipe(V.operation("charge"))
+
+function saveReceipt(id: string) {
+  let attempts = 0
+  return Effect.suspend(() => {
+    console.log("save", id, ++attempts)
+    return attempts === 1 ? Effect.fail("offline") : Effect.succeed(`saved ${id}`)
+  }).pipe(V.operation("save"), V.retry({ times: 1 }))
+}
 
 export const chargeOnce = V.assertAtMost("charge", 1)
-export const checkout = pipe(
-  charge,
-  V.andThen(save.pipe(V.retry({ times: 1 }))),
+export const checkout = charge.pipe(
+  V.flatMap(payment => saveReceipt(payment.id)),
   chargeOnce,
-  V.assertAtLeast("save", 1, { on: "success" }),
+  V.assertBefore("charge", "save"),
+  V.assertImplies("charge", "save", { on: "success" }),
   V.assertExactly("save", 2, { on: "failure" }),
 )
 
-// Move retry outside andThen to see the compiler reject chargeOnce.
-export type CheckoutCalls = V.Calls<typeof checkout>
-
-console.log(await Effect.runPromise(checkout))
+export type CheckoutCalls = V.Calls<typeof checkout> // { charge: 1; save: 2 }
+console.log(await Effect.runPromise(checkout.effect))
