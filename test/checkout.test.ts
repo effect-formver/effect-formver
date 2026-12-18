@@ -8,12 +8,12 @@ it.effect("charges once and passes the payment ID to both save attempts", () =>
     const charge = Effect.sync(() => {
       calls.push("charge")
       return { id: 42 }
-    }).pipe(V.operation("charge"))
+    }).pipe(V.operation("charge", { atMost: 1 }))
     const checkout = charge.pipe(
       V.flatMap(payment => Effect.suspend(() => {
         calls.push(`save ${payment.id}`)
         return calls.length === 2 ? Effect.fail("offline") : Effect.succeed("receipt")
-      }).pipe(V.operation("save"), V.retry({ times: 1 }))),
+      }).pipe(V.operation("save", { atMost: 2 }), V.retry({ times: 1 }))),
       V.assertExactly("charge", 1),
       V.assertBetween("save", 1, 2),
     )

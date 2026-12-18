@@ -11,22 +11,45 @@ import * as V from "effect-formver"
 declare const payment: Effect.Effect<{ id: string }, "Declined">
 declare const saveReceipt: (id: string) => Effect.Effect<void, "Offline">
 
+const charge = V.operation("charge", { atMost: 1 })
+const save = V.operation("save", { atMost: 3 })
+
 const checkout = payment.pipe(
-  V.operation("charge"),
+  charge,
   V.flatMap(payment => saveReceipt(payment.id).pipe(
-    V.operation("save"),
+    save,
     V.retry({ times: 1 }),
   )),
-  V.assertAtMost("charge", 1),
-  V.assertBefore("charge", "save"),
-  V.assertImplies("charge", "save", { on: "success" }),
 )
 
 type Bounds = V.Calls<typeof checkout> // { charge: 1; save: 2 }
-await Effect.runPromise(checkout.effect)
+await Effect.runPromise(checkout)
 ```
 
-**Migration** — Assertions now return a pipeable `Checked` value. Use `yield* checkout.effect` or `Effect.runPromise(checkout.effect)` to execute it. You can chain further assertions. Both `checkout.pipe(Effect.retry(...))` and `checkout.pipe(V.retry(...))` fail typechecking. Accessing `.effect` explicitly reopens the workflow. Any composition after that point requires fresh checks.
+## Declare a call budget once
+
+With `atMost`, every tracked composition checks the budget automatically. Moving the retry around the entire checkout would allow another charge. TypeScript rejects the change at the retry step.
+
+```ts
+checkout.pipe(V.retry({ times: 1 })) // Type error. Charge may run twice.
+```
+
+- Use an integer literal from 1 to 64. Each invocation counts, including a typed failure. To forbid a call on a specific outcome, use `assertNever`.
+- The limit applies to the label across one composed workflow. All occurrences count, even those labeled without options. If declarations disagree, every limit applies, so the strictest wins. Reusing a name in an independent workflow does not register a global rule.
+- `V.andThen`, `V.flatMap`, `V.catch`, `V.matchEffect` and `V.retry` preserve and enforce contracts. Native Effect combinators can erase tracking. For example, `Effect.retry` bypasses this check. There is no runtime counter.
+- A plain `V.operation("charge")` still tracks invocations without adding a limit. An explicit assertion can tighten a requirement for a particular workflow.
+
+Run [the contracts example](examples/workflows/contracts.ts) with `bun examples/workflows/contracts.ts`. It charges once and saves on the third attempt.
+
+```ts
+const checked = checkout.pipe(
+  V.assertBefore("charge", "save"),
+  V.assertImplies("charge", "save", { on: "success" }),
+)
+await Effect.runPromise(checked.effect)
+```
+
+**Migration** — Assertions now return a pipeable `Checked` value. Use `yield* checked.effect` or `Effect.runPromise(checked.effect)` to execute it. You can chain further assertions. Both `checked.pipe(Effect.retry(...))` and `checked.pipe(V.retry(...))` fail typechecking. Accessing `.effect` explicitly reopens the workflow. Any composition after that point requires fresh checks.
 
 ## Infer rules without writing assertions
 
@@ -45,7 +68,7 @@ For the checkout above, `Charge` has `min: 1`, `max: 1` and `before: "save"`. A 
 - The optional second argument filters the operations by `"all"` (default), `"success"` or `"failure"`. An impossible selection gives `operations: never`.
 - Native Effect pipelines expose their result, error and service types but lose operation names and retry placement. For those pipelines and widened traces without a finite set of steps, `operations` is `unknown`.
 
-Inferred facts change when you edit the workflow. Keep explicit assertions for requirements that should make a change fail typechecking, such as a one-charge limit.
+Inferred facts change when you edit the workflow. A budget of three allows up to three saves, while the example above can only attempt two. Declare contracts or assertions for requirements that should make a change fail typechecking.
 
 ## Run locally
 
@@ -63,7 +86,7 @@ bun run example    # execute the typed checkout locally
 Run the property tests with `bun run vitest run test/*.property.test.ts`. The `@effect/vitest` helpers derive [native Effect generators](https://effect.website/docs/v4/schema/arbitrary) from the input schemas.
 
 - [Checkout execution](test/checkout.property.test.ts) uses `it.effect.prop` to check 100 generated plans against the call order and final result of real Effect workflows. A separate test exhausts all nine saves.
-- [Compiler budgets](test/budgets.property.test.ts) uses `it.prop` to check 12 generated pairs of retry limits. Separate tests cover zero retries and the 64-call boundary. Each case runs the local TypeScript compiler on a temporary fixture to check the exact count on failure and reject a budget one call too small.
+- [Compiler budgets](test/budgets.property.test.ts) uses `it.prop` to check 12 generated pairs of retry limits. Separate tests cover zero retries and the 64-call boundary. Each case runs the local TypeScript compiler on a temporary fixture to check the exact count on failure and reject a budget one call too small using both contracts and explicit assertions.
 - [Generated workflow tests](test/composition.property.test.ts) vary success and failure handlers, operation reuse, retries and the selected outcome. For each generated shape they execute every possible sequence of leaf outcomes (up to 64 runs) and check inferred bounds, relationships and explicit assertions against the observed traces.
 
 On failure, copy the entire token after `Replay:` into the failing test's options as a string, e.g. `arbitrary: { replay: '<token>' }`. Rerun the test, then restore `runs` to resume generation.

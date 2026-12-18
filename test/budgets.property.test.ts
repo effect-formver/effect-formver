@@ -10,7 +10,7 @@ function checkBudget(inner: number, outer: number) {
 
     declare const request: Effect.Effect<string, "timeout">
     const workflow = request.pipe(
-      V.operation("request"),
+      V.operation("request", { atMost: ${maximum} }),
       V.retry({ times: ${inner} }),
       V.retry({ times: ${outer} }),
     )
@@ -18,6 +18,11 @@ function checkBudget(inner: number, outer: number) {
     workflow.pipe(V.assertExactly("request", ${maximum}, { on: "failure" }))
     // @ts-expect-error All attempts may fail, so one fewer is insufficient.
     workflow.pipe(V.assertAtMost("request", ${maximum - 1}))
+    ${maximum > 1 ? `
+    const limited = V.operation("request", { atMost: ${maximum - 1} })
+    // @ts-expect-error The same violation is caught without an assertion.
+    request.pipe(limited, V.retry({ times: ${inner} }), V.retry({ times: ${outer} }))
+    ` : ""}
   `)
 }
 

@@ -6,6 +6,7 @@ declare const calls: unique symbol
 type Trace = readonly string[]
 declare const paths: unique symbol
 declare const events: unique symbol
+declare const contracts: unique symbol
 
 // Each entry holds possible invocation counts as tuple lengths. A missing
 // label counts as zero. An impossible outcome is never, not an empty tuple.
@@ -34,13 +35,18 @@ type Sequence<L extends Outcomes, R extends Outcomes> =
     failure: L["failure"] | Add<L["success"], R["failure"]>
   } : never : never
 
+type Contract = { name: string; atMost: Bound }
+
 /** A regular Effect carrying an upper bound on named operations in one run. */
-export interface Tracked<A, E, R, Steps extends Trace, P extends Outcomes = Outcomes> extends Effect.Effect<A, E, R> {
+export interface Tracked<
+  A, E, R, Steps extends Trace, P extends Outcomes = Outcomes, C extends Contract = never,
+> extends Effect.Effect<A, E, R> {
+  readonly [contracts]: C
   readonly [paths]: P
   readonly [calls]: Steps
 }
 
-type Workflow = Tracked<unknown, unknown, unknown, Trace>
+type Workflow<A = unknown, E = unknown> = Tracked<A, E, unknown, Trace, Outcomes, Contract>
 
 // A four-argument Tracked annotation retains the original trace but erases
 // the outcome information. Only zero and the upper bound are safe endpoints.
@@ -55,7 +61,7 @@ type FromTrace<A, E, T extends Trace> = T extends Trace ? {
 } : never
 
 type Paths<W extends Workflow> =
-  W extends Tracked<infer A, infer E, unknown, infer T, infer P>
+  W extends Tracked<infer A, infer E, unknown, infer T, infer P, Contract>
     ? Outcomes extends P ? FromTrace<A, E, T> : P
     : never
 
@@ -96,29 +102,39 @@ type UpTo<N extends number, Seen extends number[] = []> =
   Seen["length"] extends N ? Seen[number] | N : UpTo<N, [...Seen, Seen["length"]]>
 
 type Bound = UpTo<64>
-type Bounded<Steps extends Trace> =
-  Steps["length"] extends Bound ? unknown : { error: "Workflow exceeds 64 calls" }
+
+/** A reusable pipe step that labels one Effect with an optional call limit. */
+export type Operation<Name extends string, Limit extends Exclude<Bound, 0> = never> =
+  <A, E, R>(effect: Effect.Effect<A, E, R> & { [calls]?: never }) =>
+    Tracked<A, E, R, [Name], Leaf<A, E, Name>, Limit extends number ? { name: Name; atMost: Limit } : never>
 
 /** Mark one execution of a leaf Effect as one invocation of this operation. */
-export function operation<const Name extends string>(_name: Name & Label<Name>) {
-  return <A, E, R>(effect: Effect.Effect<A, E, R> & { [calls]?: never }) =>
-    effect as Effect.Effect<A, E, R> as Tracked<A, E, R, [Name], Leaf<A, E, Name>>
+export function operation<const Name extends string>(name: Name & Label<Name>): Operation<Name>
+/** Enforce a shared per-run budget whenever this label is composed through V. */
+export function operation<const Name extends string, const Limit extends Exclude<Bound, 0>>(
+  name: Name & Label<Name>,
+  options: { atMost: Limit & Single<Limit> },
+): Operation<Name, Limit>
+export function operation(_name: string, _options?: { atMost: number }) {
+  return (effect: AnyEffect) => effect
 }
+
+type Sequenced<L extends Workflow, R extends Workflow, Next extends Outcomes = Paths<R>> = Tracked<
+  Effect.Success<R>,
+  Effect.Error<L | R>,
+  Effect.Services<L | R>,
+  [...L[typeof calls], ...R[typeof calls]],
+  Sequence<Paths<L>, Next>,
+  (L | R)[typeof contracts]
+>
 
 /** Run next on success. Both sides contribute to the upper bound. */
-export function andThen<Right extends Workflow>(next: Right) {
-  return <Left extends Workflow>(
-    self: Left & Bounded<[...Left[typeof calls], ...Right[typeof calls]]>,
-  ) => Effect.flatMap(self, () => next) as Tracked<
-    Effect.Success<Right>,
-    Effect.Error<Left | Right>,
-    Effect.Services<Left | Right>,
-    [...Left[typeof calls], ...Right[typeof calls]],
-    Sequence<Paths<Left>, Paths<Right>>
-  >
+export function andThen<R extends Workflow>(next: R) {
+  return <L extends Workflow>(self: Compose<L, Sequenced<L, R>>) =>
+    Effect.flatMap(self, () => next) as Sequenced<L, R>
 }
 
-// Keep the first oversized trace for Bounded to reject. Expanding the rest
+// Keep the first oversized trace for Validate to reject. Expanding the rest
 // would make the compiler build thousands of tuple entries for a known error.
 type Attempts<Steps extends Trace, Times extends number, Done extends 1[] = [], Out extends Trace = []> =
   Out["length"] extends Bound
@@ -127,7 +143,7 @@ type Attempts<Steps extends Trace, Times extends number, Done extends 1[] = [], 
     : Out
 
 type Retried<W extends Workflow, Times extends number> =
-  W extends Tracked<unknown, infer E, unknown, infer Steps>
+  W extends Tracked<unknown, infer E, unknown, infer Steps, Outcomes, Contract>
     ? [E] extends [never] ? Steps : Steps extends Trace ? Attempts<Steps, Times> : never
     : never
 
@@ -149,13 +165,29 @@ type RetryPaths<P extends Outcomes, Times extends number, Tried extends 1[] = []
     failure: Add<Repeat<P["failure"], Tried>, P["failure"]>
   } : never : RetryPaths<P, Times, [...Tried, 1]>
 
+type RetriedWorkflow<W extends Workflow, Times extends number> = Tracked<
+  Effect.Success<W>, Effect.Error<W>, Effect.Services<W>, Retried<W, Times>,
+  RetryPaths<Paths<W>, Times>, W[typeof contracts]
+>
+
+// Distribute over contracts, keeping only violations. One passing rule must
+// never hide another failing rule for the same label.
+type Violations<W extends Workflow, C = W[typeof contracts]> =
+  C extends Contract
+    ? [Label<C["name"]>] extends [never] ? "Contract requires a single literal operation name"
+      : `${C["name"]} may run ${Exclude<Totals<W, C["name"], "all">, UpTo<C["atMost"]>>} times (budget: ${C["atMost"]})`
+    : never
+
+type Validate<W extends Workflow> = W[typeof calls]["length"] extends Bound
+  ? [Violations<W>] extends [never] ? unknown : { error: Violations<W> }
+  : { error: "Workflow exceeds 64 calls" }
+
+type Compose<L extends Workflow, Result extends Workflow> = L & Validate<NoInfer<Result>>
+
 /** Retry typed failures up to times additional times. Keep times a literal. */
 export function retry<const Times extends Bound>({ times }: { times: Times & Single<Times> }) {
-  return <W extends Workflow>(self: W & Bounded<Retried<W, Times>>) =>
-    Effect.retry(self, { times }) as Tracked<
-      Effect.Success<W>, Effect.Error<W>, Effect.Services<W>, Retried<W, Times>,
-      RetryPaths<Paths<W>, Times>
-    >
+  return <W extends Workflow>(self: Compose<W, RetriedWorkflow<W, Times>>) =>
+    Effect.retry(self, { times }) as RetriedWorkflow<W, Times>
 }
 
 type On = "all" | keyof Outcomes
@@ -235,24 +267,17 @@ type Dynamic<W extends Workflow> = {
   failure: Paths<W>["failure"]
 }
 
-type FlatMapped<Left extends Workflow, Right extends Workflow> = Tracked<
-  Effect.Success<Right>,
-  Effect.Error<Left | Right>,
-  Effect.Services<Left | Right>,
-  [...Left[typeof calls], ...Right[typeof calls]],
-  Sequence<Paths<Left>, Dynamic<Right>>
->
+type FlatMapped<L extends Workflow, R extends Workflow> = Sequenced<L, R, Dynamic<R>>
 
 // Infer inline callbacks from pipe. Without an upstream type, defer checking
 // to the second overload, which infers the workflow when the step is applied.
 type Inline<L, Handler> = Workflow extends L ? never : Handler
-type Within<L extends Workflow, R extends Workflow> = L & Bounded<[...L[typeof calls], ...R[typeof calls]]>
 
 /** Build the next tracked step from the previous success. */
 export function flatMap<L extends Workflow, R extends Workflow>(next: Inline<L, (value: Effect.Success<L>) => R>):
-  (self: Within<L, R>) => FlatMapped<L, R>
+  (self: Compose<L, FlatMapped<L, R>>) => FlatMapped<L, R>
 export function flatMap<A, R extends Workflow>(next: (value: A) => R):
-  <L extends Tracked<A, unknown, unknown, Trace>>(self: Within<L, R>) => FlatMapped<L, R>
+  <L extends Workflow<A>>(self: Compose<L, FlatMapped<L, R>>) => FlatMapped<L, R>
 export function flatMap<A>(next: (value: A) => Workflow): unknown {
   return (self: Effect.Effect<A, unknown, unknown>) => Effect.flatMap(self, next)
 }
@@ -268,14 +293,15 @@ type Recovered<L extends Workflow, R extends Workflow> = Tracked<
   Effect.Error<R>,
   Effect.Services<L | R>,
   [...L[typeof calls], ...R[typeof calls]],
-  Recover<Paths<L>, Dynamic<R>>
+  Recover<Paths<L>, Dynamic<R>>,
+  (L | R)[typeof contracts]
 >
 
 /** Handle a typed failure, preserving calls made before recovery. */
 function recover<L extends Workflow, R extends Workflow>(handler: Inline<L, (error: Effect.Error<L>) => R>):
-  (self: Within<L, R>) => Recovered<L, R>
+  (self: Compose<L, Recovered<L, R>>) => Recovered<L, R>
 function recover<E, R extends Workflow>(handler: (error: E) => R):
-  <L extends Tracked<unknown, E, unknown, Trace>>(self: Within<L, R>) => Recovered<L, R>
+  <L extends Workflow<unknown, E>>(self: Compose<L, Recovered<L, R>>) => Recovered<L, R>
 function recover<E>(handler: (error: E) => Workflow): unknown {
   return (self: Effect.Effect<unknown, E, unknown>) => Effect.catch(self, handler)
 }
@@ -292,16 +318,17 @@ type Matched<L extends Workflow, S extends Workflow, F extends Workflow> = Track
   Effect.Error<S | F>,
   Effect.Services<L | S | F>,
   [...L[typeof calls], ...(S | F)[typeof calls]],
-  Match<Paths<L>, Dynamic<S>, Dynamic<F>>
+  Match<Paths<L>, Dynamic<S>, Dynamic<F>>,
+  (L | S | F)[typeof contracts]
 >
 
 /** Select exactly one handler from the upstream outcome. */
 export function matchEffect<L extends Workflow, S extends Workflow, F extends Workflow>(
   handlers: Inline<L, Handlers<Effect.Success<L>, Effect.Error<L>, S, F>>,
-): (self: Within<L, S | F>) => Matched<L, S, F>
+): (self: Compose<L, Matched<L, S, F>>) => Matched<L, S, F>
 export function matchEffect<A, E, S extends Workflow, F extends Workflow>(
   handlers: Handlers<A, E, S, F>,
-): <L extends Tracked<A, E, unknown, Trace>>(self: Within<L, S | F>) => Matched<L, S, F>
+): <L extends Workflow<A, E>>(self: Compose<L, Matched<L, S, F>>) => Matched<L, S, F>
 export function matchEffect<A, E>(handlers: Handlers<A, E, Workflow, Workflow>): unknown {
   return (self: Effect.Effect<A, E, unknown>) => Effect.matchEffect(self, handlers)
 }
