@@ -15,6 +15,16 @@ function checkBudget(inner: number, outer: number) {
       V.retry({ times: ${outer} }),
     )
     workflow.pipe(V.assertAtMost("request", ${maximum}))
+
+    // Erasing either input must invalidate the proof even for a safe pair.
+    const config = JSON.parse('{"times":${outer},"limit":${maximum}}')
+    // @ts-expect-error An unknown retry count could exceed the generated budget.
+    request.pipe(V.operation("request", { atMost: ${maximum} }), V.retry({ times: ${inner} }), V.retry({ times: config.times }))
+    // @ts-expect-error An unknown budget could be smaller than the generated count.
+    request.pipe(V.operation("request", { atMost: config.limit }), V.retry({ times: ${inner} }), V.retry({ times: ${outer} }))
+    // @ts-expect-error A workflow rule needs the same evidence as a budget.
+    workflow.pipe(V.verify({ request: { atMost: config.limit } }))
+
     workflow.pipe(V.assertExactly("request", ${maximum}, { on: "failure" }))
     // @ts-expect-error All attempts may fail, so one fewer is insufficient.
     workflow.pipe(V.assertAtMost("request", ${maximum - 1}))
@@ -38,3 +48,16 @@ it.prop(
 
 it("zero retries allow exactly one attempt", () => checkBudget(0, 0))
 it("nested retries can reach the 64-call limit", () => checkBudget(7, 7))
+
+it("a JSON retry count cannot certify a one-call charge budget", () => {
+  checkTypes(`
+    import { Effect } from "effect"
+    import * as V from "effect-formver"
+
+    const config = JSON.parse('{"retries":1}')
+    declare const payment: Effect.Effect<number, "declined">
+    const charge = payment.pipe(V.operation("charge", { atMost: 1 }))
+    // @ts-expect-error A decline followed by a retry can charge twice.
+    charge.pipe(V.retry({ times: config.retries }), V.verify({ charge: { exactly: 1 } }))
+  `)
+})

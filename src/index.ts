@@ -95,26 +95,35 @@ type Bounds<W extends Workflow> = {
   [Name in W[typeof calls][number]]: Upper<Paths<W>, Name>
 }
 
+// Only guard evidence used in a proof. Success and error payloads may be any.
+type IsAny<T> = 0 extends (1 & T) ? true : false
+type Known<T> = IsAny<T> extends true ? never : unknown
+
 // A union such as 0 | 2 would stop tuple recursion at the smaller number.
-type Single<T, All = T> = T extends unknown ? [All] extends [T] ? T : never : never
+type Single<T, All = T> = IsAny<T> extends true ? never
+  : T extends unknown ? [All] extends [T] ? T : never : never
 type Label<Name extends string> = {} extends Record<Name, 1> ? never : Single<Name>
 type UpTo<N extends number, Seen extends number[] = []> =
   Seen["length"] extends N ? Seen[number] | N : UpTo<N, [...Seen, Seen["length"]]>
 
 type Bound = UpTo<64>
 
+// Reject the entire options object when inference loses the literal.
+type LiteralOption<K extends string, V> = Record<K, V> & ([Single<V>] extends [never] ? never : unknown)
+
 /** A reusable pipe step that labels one Effect with an optional call limit. */
 export type Operation<Name extends string, Limit extends Exclude<Bound, 0> = never> =
-  <A, E, R>(effect: Effect.Effect<A, E, R> & { [calls]?: never }) =>
-    Tracked<A, E, R, [Name], Leaf<A, E, Name>, Limit extends number ? { name: Name; atMost: Limit } : never>
+  <A, E, R, W extends AnyEffect = Effect.Effect<A, E, R>>(
+    effect: W & Known<W> & Effect.Effect<A, E, R> & { [calls]?: never },
+  ) => Tracked<A, E, R, [Name], Leaf<A, E, Name>, Limit extends number ? { name: Name; atMost: Limit } : never>
 
 /** Mark one execution of a leaf Effect as one invocation of this operation. */
 export function operation<const Name extends string>(name: Name & Label<Name>): Operation<Name>
 /** Enforce a shared per-run budget whenever this label is composed through V. */
 export function operation<const Name extends string, const Limit extends Exclude<Bound, 0>>(
   name: Name & Label<Name>,
-  options: { atMost: Limit & Single<Limit> },
-): Operation<Name, Limit>
+  options: LiteralOption<"atMost", Limit>,
+): Operation<Name, NoInfer<Limit>>
 export function operation(_name: string, _options?: { atMost: number }) {
   return (effect: AnyEffect) => effect
 }
@@ -129,7 +138,7 @@ type Sequenced<L extends Workflow, R extends Workflow, Next extends Outcomes = P
 >
 
 /** Run next on success. Both sides contribute to the upper bound. */
-export function andThen<R extends Workflow>(next: R) {
+export function andThen<R extends Workflow>(next: R & Known<Evidence<R>>) {
   return <L extends Workflow>(self: Compose<L, Sequenced<L, R>>) =>
     Effect.flatMap(self, () => next) as Sequenced<L, R>
 }
@@ -182,15 +191,29 @@ type Validate<W extends Workflow> = W[typeof calls]["length"] extends Bound
   ? [Violations<W>] extends [never] ? unknown : { error: Violations<W> }
   : { error: "Workflow exceeds 64 calls" }
 
-type Compose<L extends Workflow, Result extends Workflow> = L & Validate<NoInfer<Result>>
+// A union containing any collapses to any. Check before composition can
+// replace the original metadata with a new trace or path summary.
+type PathEvidence<C> = C extends Counts ? C[keyof C] : never
+type Evidence<W extends Workflow> =
+  | W[typeof calls][number]
+  | PathEvidence<W[typeof paths][keyof Outcomes]>
+  | W[typeof contracts]["name" | "atMost"]
+type Inspectable<W extends Workflow> = (W | Checked<W>) & Known<Evidence<W>>
+type Compose<L extends Workflow, Result extends Workflow, Next extends Workflow = never> =
+  L & Known<Evidence<L>> & (IsAny<Evidence<Next>> extends true
+    ? { error: "Expected a tracked workflow, received any" }
+    : Validate<NoInfer<Result>>)
 
 /** Retry typed failures up to times additional times. Keep times a literal. */
-export function retry<const Times extends Bound>({ times }: { times: Times & Single<Times> }) {
+export function retry<const Times extends Bound>({ times }: LiteralOption<"times", Times>) {
   return <W extends Workflow>(self: Compose<W, RetriedWorkflow<W, Times>>) =>
     Effect.retry(self, { times }) as RetriedWorkflow<W, Times>
 }
 
 type On = "all" | keyof Outcomes
+// Guard the required argument too. An optional parameter narrowed to never
+// still accepts any through undefined.
+type AssertionLabel<Name extends string, O, Options> = Name & Label<Name> & Known<O | Options>
 type Totals<W extends Workflow, Name extends string, O extends On> =
   Get<Paths<W>[O extends "all" ? keyof Outcomes : O], Name>["length"]
 
@@ -203,7 +226,7 @@ type Check<W extends Workflow, Name extends string, O extends On, Allowed extend
 
 /** A reusable pipe step. Naming it lets consumers export rules in declarations. */
 export interface Assertion<Name extends string, O extends On, Allowed extends number, Rule extends string> {
-  <W extends Workflow>(self: (W | Checked<W>) & Check<NoInfer<W>, Name, O, Allowed, Rule>): Checked<W>
+  <W extends Workflow>(self: Inspectable<W> & Check<NoInfer<W>, Name, O, Allowed, Rule>): Checked<W>
 }
 
 function assertion<Name extends string, O extends On, Allowed extends number, Rule extends string>():
@@ -212,10 +235,10 @@ function assertion<Name extends string, O extends On, Allowed extends number, Ru
 }
 
 /** Check a maximum invocation count. */
-export function assertAtMost<const Name extends string, const Limit extends Bound, O extends On = "all">(
-  _name: Name & Label<Name>,
+export function assertAtMost<const Name extends string, const Limit extends Bound, O extends On = "all", Options = unknown>(
+  _name: AssertionLabel<Name, O, Options>,
   _limit: Limit & Single<Limit>,
-  _options?: { on: O },
+  _options?: Options & { on: O },
 ) {
   return assertion<Name, O, UpTo<Limit>, `budget: ${Limit}`>()
 }
@@ -223,39 +246,39 @@ export function assertAtMost<const Name extends string, const Limit extends Boun
 type AtLeast<N extends Bound> = Exclude<Bound, Smaller<N>>
 
 /** Require a minimum invocation count on every selected completion. */
-export function assertAtLeast<const Name extends string, const Limit extends Bound, O extends On = "all">(
-  _name: Name & Label<Name>,
+export function assertAtLeast<const Name extends string, const Limit extends Bound, O extends On = "all", Options = unknown>(
+  _name: AssertionLabel<Name, O, Options>,
   _limit: Limit & Single<Limit>,
-  _options?: { on: O },
+  _options?: Options & { on: O },
 ) {
   return assertion<Name, O, AtLeast<Limit>, `minimum: ${Limit}`>()
 }
 
 /** Require the same count on every selected completion. */
-export function assertExactly<const Name extends string, const N extends Bound, O extends On = "all">(
-  _name: Name & Label<Name>,
+export function assertExactly<const Name extends string, const N extends Bound, O extends On = "all", Options = unknown>(
+  _name: AssertionLabel<Name, O, Options>,
   _count: N & Single<N>,
-  _options?: { on: O },
+  _options?: Options & { on: O },
 ) {
   return assertion<Name, O, N, `exactly: ${N}`>()
 }
 
 /** Require zero invocations for the selected outcomes. */
-export function assertNever<const Name extends string, O extends On = "all">(
-  _name: Name & Label<Name>,
-  _options?: { on: O },
+export function assertNever<const Name extends string, O extends On = "all", Options = unknown>(
+  _name: AssertionLabel<Name, O, Options>,
+  _options?: Options & { on: O },
 ) {
   return assertion<Name, O, 0, "never">()
 }
 
 /** Require a count in the inclusive range from min to max. */
 export function assertBetween<
-  const Name extends string, const Min extends Bound, const Max extends Bound, O extends On = "all",
+  const Name extends string, const Min extends Bound, const Max extends Bound, O extends On = "all", Options = unknown,
 >(
-  _name: Name & Label<Name>,
+  _name: AssertionLabel<Name, O, Options>,
   _min: Min & Single<Min>,
   _max: Max & Single<Max> & AtLeast<Min>,
-  _options?: { on: O },
+  _options?: Options & { on: O },
 ) {
   return assertion<Name, O, AtLeast<Min> & UpTo<Max>, `range: ${Min}..${Max}`>()
 }
@@ -275,9 +298,9 @@ type Inline<L, Handler> = Workflow extends L ? never : Handler
 
 /** Build the next tracked step from the previous success. */
 export function flatMap<L extends Workflow, R extends Workflow>(next: Inline<L, (value: Effect.Success<L>) => R>):
-  (self: Compose<L, FlatMapped<L, R>>) => FlatMapped<L, R>
+  (self: Compose<L, FlatMapped<L, R>, R>) => FlatMapped<L, R>
 export function flatMap<A, R extends Workflow>(next: (value: A) => R):
-  <L extends Workflow<A>>(self: Compose<L, FlatMapped<L, R>>) => FlatMapped<L, R>
+  <L extends Workflow<A>>(self: Compose<L, FlatMapped<L, R>, R>) => FlatMapped<L, R>
 export function flatMap<A>(next: (value: A) => Workflow): unknown {
   return (self: Effect.Effect<A, unknown, unknown>) => Effect.flatMap(self, next)
 }
@@ -299,9 +322,9 @@ type Recovered<L extends Workflow, R extends Workflow> = Tracked<
 
 /** Handle a typed failure, preserving calls made before recovery. */
 function recover<L extends Workflow, R extends Workflow>(handler: Inline<L, (error: Effect.Error<L>) => R>):
-  (self: Compose<L, Recovered<L, R>>) => Recovered<L, R>
+  (self: Compose<L, Recovered<L, R>, R>) => Recovered<L, R>
 function recover<E, R extends Workflow>(handler: (error: E) => R):
-  <L extends Workflow<unknown, E>>(self: Compose<L, Recovered<L, R>>) => Recovered<L, R>
+  <L extends Workflow<unknown, E>>(self: Compose<L, Recovered<L, R>, R>) => Recovered<L, R>
 function recover<E>(handler: (error: E) => Workflow): unknown {
   return (self: Effect.Effect<unknown, E, unknown>) => Effect.catch(self, handler)
 }
@@ -325,10 +348,10 @@ type Matched<L extends Workflow, S extends Workflow, F extends Workflow> = Track
 /** Select exactly one handler from the upstream outcome. */
 export function matchEffect<L extends Workflow, S extends Workflow, F extends Workflow>(
   handlers: Inline<L, Handlers<Effect.Success<L>, Effect.Error<L>, S, F>>,
-): (self: Compose<L, Matched<L, S, F>>) => Matched<L, S, F>
+): (self: Compose<L, Matched<L, S, F>, S | F>) => Matched<L, S, F>
 export function matchEffect<A, E, S extends Workflow, F extends Workflow>(
   handlers: Handlers<A, E, S, F>,
-): <L extends Workflow<A, E>>(self: Compose<L, Matched<L, S, F>>) => Matched<L, S, F>
+): <L extends Workflow<A, E>>(self: Compose<L, Matched<L, S, F>, S | F>) => Matched<L, S, F>
 export function matchEffect<A, E>(handlers: Handlers<A, E, Workflow, Workflow>): unknown {
   return (self: Effect.Effect<A, E, unknown>) => Effect.matchEffect(self, handlers)
 }
@@ -356,12 +379,14 @@ type Relation<W extends Workflow, A, B, O extends On, Forbidden> =
     : { error: "Unknown operation" }
 
 export interface RelationAssertion<A extends string, B extends string, O extends On, Forbidden extends Word> {
-  <W extends Workflow>(self: (W | Checked<W>) & Relation<NoInfer<W>, A, B, O, Forbidden>): Checked<W>
+  <W extends Workflow>(self: Inspectable<W> & Relation<NoInfer<W>, A, B, O, Forbidden>): Checked<W>
 }
 
 function relation<Forbidden extends Word>() {
-  return <const A extends string, const B extends string, O extends On = "all">(
-    _first: A & Label<A>, _second: B & Label<B> & Exclude<B, A>, _options?: { on: O },
+  return <const A extends string, const B extends string, O extends On = "all", Options = unknown>(
+    _first: AssertionLabel<A, O, Options>,
+    _second: B & Label<B> & Exclude<B, A>,
+    _options?: Options & { on: O },
   ): RelationAssertion<A, B, O, Forbidden> => checked
 }
 
@@ -451,7 +476,8 @@ type FieldError<W extends Workflow, Name extends string, O extends On, K, V> =
     : "Unknown verification rule"
 
 type RuleErrors<W extends Workflow, Name extends string, R extends Rule> =
-  R extends Rule ? Exclude<keyof R, "on"> extends never ? `Missing rule for ${Name}`
+  IsAny<R["on"]> extends true ? "Outcome cannot be any"
+  : R extends Rule ? Exclude<keyof R, "on"> extends never ? `Missing rule for ${Name}`
     : { [K in keyof R]-?: FieldError<W, Name, Selected<R>, K, R[K]> }[keyof R]
   : never
 
@@ -464,7 +490,7 @@ type Errors<W extends Workflow, Rules extends Record<string, Rule>> =
     }[keyof Rules]
   : never
 
-type VerifyInput<W extends Workflow, Rules extends Record<string, Rule>> = (W | Checked<W>) & (
+type VerifyInput<W extends Workflow, Rules extends Record<string, Rule>> = Inspectable<W> & (
   [Errors<NoInfer<W>, Rules>] extends [never] ? unknown : { error: Errors<NoInfer<W>, Rules> }
 )
 
@@ -478,9 +504,9 @@ type Suggestions<Names extends string> = {
 
 /** Verify every named requirement for one run of a tracked workflow. */
 export function verify<W extends Workflow, const Rules extends Record<string, Rule>>(
-  rules: Inline<W, Rules & Suggestions<W[typeof calls][number]>>,
+  rules: Inline<W, Rules & Known<Rules> & Suggestions<W[typeof calls][number]>>,
 ): (self: VerifyInput<W, Rules>) => Checked<W>
-export function verify<const Rules extends Record<string, Rule>>(rules: Rules): Verification<Rules>
+export function verify<const Rules extends Record<string, Rule>>(rules: Rules & Known<Rules>): Verification<Rules>
 export function verify(_rules: Record<string, Rule>) {
   return checked
 }
