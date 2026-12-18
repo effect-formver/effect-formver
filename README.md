@@ -2,6 +2,8 @@
 
 Check how often named operations run and how they relate in an Effect v4 workflow. TypeScript 7+ checks the rules at compile time. No runtime counters or source scanning are required.
 
+Run `bun install --frozen-lockfile` and `bun run docs:dev` to compare `V.verify` and `V.operation` interactively. [Try the same checkout in TypeScript](examples/workflows/compare.ts).
+
 ## Start with checkout
 
 Declare the reusable charge limit once. Then check the requirement specific to this checkout. A successful checkout must attempt to save a receipt. A decline may skip that step.
@@ -119,6 +121,12 @@ Inferred facts change with the workflow. Declare a budget or a workflow rule for
 - [Exhausted retries](examples/workflows/exhausted-retries.ts) shows an unreachable success and a skipped publish step.
 
 The compiler checks the examples and [workflow rule tests](test/verify.types.ts). To inspect a rejection, remove the associated `// @ts-expect-error` line and run `bun run typecheck`.
+
+## Documentation site
+
+The VitePress guides import examples from this repository. Run `bun run docs:build` to typecheck them and generate the site, then `bun run docs:preview` to serve the build locally under `/effect-formver/`.
+
+For GitHub Pages, select **GitHub Actions** under **Settings → Pages → Build and deployment → Source**. The [documentation workflow](.github/workflows/docs.yml) checks pull requests and publishes the site on pushes to `main` or a manual run from `main`.
 
 ## Property tests
 
