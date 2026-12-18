@@ -77,7 +77,7 @@ class Checked<W extends Workflow> extends Pipeable.Class {
 export type { Checked }
 
 type Input = Workflow | Checked<Workflow>
-type Unwrap<I extends Input> = I extends Checked<infer W> ? W : Extract<I, Workflow>
+type Unwrap<I> = I extends Checked<infer W> ? W : I
 
 function checked<W extends Workflow>(self: W | Checked<W>): Checked<W> {
   return self instanceof Checked ? self : new Checked(self)
@@ -338,11 +338,60 @@ function relation<Forbidden extends Word>() {
   ): RelationAssertion<A, B, O, Forbidden> => checked
 }
 
+type ForbiddenPairs = {
+  before: "b" | "ba"
+  implies: "a"
+  exclusive: "ab" | "ba"
+}
+
 /** Every invocation of second must have an earlier invocation of first. */
-export const assertBefore = relation<"b" | "ba">()
+export const assertBefore = relation<ForbiddenPairs["before"]>()
 
 /** If first runs, second must run on the same path, in either order. */
-export const assertImplies = relation<"a">()
+export const assertImplies = relation<ForbiddenPairs["implies"]>()
 
 /** The two operations must never both run on a single selected path. */
-export const assertExclusive = relation<"ab" | "ba">()
+export const assertExclusive = relation<ForbiddenPairs["exclusive"]>()
+
+type AnyEffect = Effect.Effect<unknown, unknown, unknown>
+
+// Collect extrema across all selected paths, including zero on a skipped branch.
+type Larger<N extends number> = N extends number ? Exclude<Bound, UpTo<N>> : never
+type Minimum<N extends number> = Exclude<N, Larger<N>>
+
+// Ask the same proof used by each explicit assertion for every other label.
+type Related<W extends Workflow, A extends string, O extends On, Forbidden, B = Exclude<W[typeof calls][number], A>> =
+  [Totals<W, A, O>] extends [0] ? never
+  : B extends string ? [Totals<W, B, O>] extends [0] ? never
+    : unknown extends Relation<W, A, B, O, Forbidden> ? B : never
+  : never
+
+type Operations<W extends Workflow, O extends On> =
+  number extends W[typeof calls]["length"] ? unknown
+  : string extends W[typeof calls][number] ? unknown
+  : {
+    [Name in W[typeof calls][number]]: {
+      min: Minimum<Totals<W, Name, O>>
+      max: Maximum<Totals<W, Name, O>>
+      before: Related<W, Name, O, ForbiddenPairs["before"]>
+      implies: Related<W, Name, O, ForbiddenPairs["implies"]>
+      exclusive: Related<W, Name, O, ForbiddenPairs["exclusive"]>
+    }
+  }
+
+type Outcome<W extends AnyEffect, K extends keyof Outcomes> =
+  W extends Workflow ? [Paths<W>[K]] extends [never] ? never : K
+  : [K extends "success" ? Effect.Success<W> : Effect.Error<W>] extends [never] ? never : K
+
+/** Inspect the facts preserved by a workflow's static type without running it. */
+export type Infer<I extends AnyEffect | Checked<Workflow>, O extends On = "all"> =
+  [Unwrap<I>] extends [infer W extends AnyEffect] ? Report<W, O> : never
+
+type Report<W extends AnyEffect, O extends On, Possible = Outcome<W, "success"> | Outcome<W, "failure">> = {
+  success: Effect.Success<W>
+  error: Effect.Error<W>
+  services: Effect.Services<W>
+  outcomes: Possible
+  operations: [Extract<Possible, O extends "all" ? keyof Outcomes : O>] extends [never] ? never
+    : [W] extends [Workflow] ? Operations<W, O> : unknown
+}

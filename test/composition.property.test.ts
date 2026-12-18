@@ -51,6 +51,7 @@ it.effect.prop("compiler rules agree with executions of generated workflows", { 
     const exclusive = traces.every(path => !path.includes("save") || !path.includes("notify"))
     checkTypes(`
       import { Effect } from "effect"
+      import { expectTypeOf } from "vitest"
       import * as V from "effect-formver"
       declare const leaf: Effect.Effect<string, string>
       const save = leaf.pipe(V.operation("save"))
@@ -61,6 +62,12 @@ it.effect.prop("compiler rules agree with executions of generated workflows", { 
         V.${recover ? "catch" : "flatMap"}(() => ${repeatSave ? "save" : "notify"}),
         V.retry({ times: ${retry ? 1 : 0} }),
       )
+      type Save = V.Infer<typeof workflow, "${on}">["operations"]["save"]
+      expectTypeOf<Save["min"]>().toEqualTypeOf<${Math.min(...saves)}>()
+      expectTypeOf<Save["max"]>().toEqualTypeOf<${max}>()
+      expectTypeOf<"notify" extends Save["before"] ? true : false>().toEqualTypeOf<${ordered}>()
+      expectTypeOf<"notify" extends Save["implies"] ? true : false>().toEqualTypeOf<${implies}>()
+      expectTypeOf<"notify" extends Save["exclusive"] ? true : false>().toEqualTypeOf<${exclusive}>()
       ${check(true, "assertAtMost", "save", max)}
       ${max ? check(false, "assertAtMost", "save", max - 1) : ""}
       ${check(ordered, "assertBefore", "save", "notify")}

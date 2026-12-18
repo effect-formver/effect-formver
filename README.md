@@ -28,6 +28,25 @@ await Effect.runPromise(checkout.effect)
 
 **Migration** — Assertions now return a pipeable `Checked` value. Use `yield* checkout.effect` or `Effect.runPromise(checkout.effect)` to execute it. You can chain further assertions. Both `checkout.pipe(Effect.retry(...))` and `checkout.pipe(V.retry(...))` fail typechecking. Accessing `.effect` explicitly reopens the workflow. Any composition after that point requires fresh checks.
 
+## Infer rules without writing assertions
+
+Hover `Facts` in the [inference example](examples/workflows/inference.ts). The report works on tracked workflows before or after assertions. It takes no runtime code to produce.
+
+```ts
+type Facts = V.Infer<typeof checkout>
+type Charge = Facts["operations"]["charge"]
+type Save = V.Infer<typeof checkout, "success">["operations"]["save"]
+```
+
+For the checkout above, `Charge` has `min: 1`, `max: 1` and `before: "save"`. A decline can skip saving. Selecting `"success"` narrows the save count to one or two and the report shows `implies: "charge"`.
+
+- `success`, `error` and `services` are the original Effect types. `outcomes` lists the modeled completions of the whole workflow, excluding impossible ones.
+- `operations` shows bounds for each label. `before`, `implies` and `exclusive` list other labels for which the corresponding rule holds. A relation field of `never` means no such label was inferred. The report omits relationships involving a label that cannot run on the selected paths.
+- The optional second argument filters the operations by `"all"` (default), `"success"` or `"failure"`. An impossible selection gives `operations: never`.
+- Native Effect pipelines expose their result, error and service types but lose operation names and retry placement. For those pipelines and widened traces without a finite set of steps, `operations` is `unknown`.
+
+Inferred facts change when you edit the workflow. Keep explicit assertions for requirements that should make a change fail typechecking, such as a one-charge limit.
+
 ## Run locally
 
 Use Bun for package management and scripts. The test suite uses Vitest 5 under Node (22.12+, 24 or 26+).
@@ -45,7 +64,7 @@ Run the property tests with `bun run vitest run test/*.property.test.ts`. The `@
 
 - [Checkout execution](test/checkout.property.test.ts) uses `it.effect.prop` to check 100 generated plans against the call order and final result of real Effect workflows. A separate test exhausts all nine saves.
 - [Compiler budgets](test/budgets.property.test.ts) uses `it.prop` to check 12 generated pairs of retry limits. Separate tests cover zero retries and the 64-call boundary. Each case runs the local TypeScript compiler on a temporary fixture to check the exact count on failure and reject a budget one call too small.
-- [Generated workflow tests](test/composition.property.test.ts) vary success and failure handlers, operation reuse, retries and the selected outcome. For each generated shape they execute every possible sequence of leaf outcomes (up to 64 runs) and check TypeScript's verdicts against the observed traces.
+- [Generated workflow tests](test/composition.property.test.ts) vary success and failure handlers, operation reuse, retries and the selected outcome. For each generated shape they execute every possible sequence of leaf outcomes (up to 64 runs) and check inferred bounds, relationships and explicit assertions against the observed traces.
 
 On failure, copy the entire token after `Replay:` into the failing test's options as a string, e.g. `arbitrary: { replay: '<token>' }`. Rerun the test, then restore `runs` to resume generation.
 
