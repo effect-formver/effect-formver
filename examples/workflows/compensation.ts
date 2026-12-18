@@ -12,16 +12,17 @@ for (const plan of ["decline", "offline", "ok"]) {
       plan === "offline" ? Effect.fail("offline") : Effect.succeed(`saved ${id}`)
     ).pipe(
       V.operation("save"),
-      V.catch(reason => Effect.succeed(`refunded ${id} after ${reason}`).pipe(V.operation("refund"))),
+      V.catch(reason => Effect.succeed(`refunded ${id} after ${reason}`).pipe(V.operation("refund", { atMost: 1 }))),
     )),
-    V.assertBefore("save", "refund"),
-    V.assertAtMost("refund", 1),
-    V.assertNever("refund", { on: "failure" }),
+    V.verify({
+      save: { before: "refund" },
+      refund: { never: true, on: "failure" },
+    }),
   )
 
   // A successful recovery is a successful workflow. An ordinary save also succeeds.
   // @ts-expect-error Successful saves need no refund.
-  checkout.pipe(V.assertImplies("save", "refund", { on: "success" }))
+  checkout.pipe(V.verify({ save: { implies: "refund", on: "success" } }))
 
   console.log(await Effect.runPromise(Effect.match(checkout.effect, {
     onFailure: reason => reason,

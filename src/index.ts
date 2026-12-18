@@ -422,3 +422,65 @@ type Report<W extends AnyEffect, O extends On, Possible = Outcome<W, "success"> 
   operations: [Extract<Possible, O extends "all" ? keyof Outcomes : O>] extends [never] ? never
     : [W] extends [Workflow] ? Operations<W, O> : unknown
 }
+
+type Rule<Target extends string = string> = {
+  on?: On
+  atMost?: Bound
+  atLeast?: Bound
+  exactly?: Bound
+  never?: true
+} & Partial<Record<keyof ForbiddenPairs, Target>>
+
+// A passing check returns unknown. Keep only error messages so combining
+// independent requirements cannot hide a failed check.
+type Failure<T> = T extends { error: infer Message } ? Message : never
+type Selected<R> = R extends { on: infer O extends On } ? O : "all"
+
+type FieldError<W extends Workflow, Name extends string, O extends On, K, V> =
+  K extends keyof Rule
+    ? [V] extends [Single<V> & Required<Rule>[K]]
+      ? K extends keyof ForbiddenPairs
+        ? V extends Name ? "A relation requires distinct operations"
+          : Failure<Relation<W, Name, V, O, ForbiddenPairs[K]>>
+        : K extends "never" ? Failure<Check<W, Name, O, 0, "never">>
+        : V extends Bound ? Failure<Check<W, Name, O,
+          K extends "atMost" ? UpTo<V> : K extends "atLeast" ? AtLeast<V> : V,
+          `${K & string}: ${V}`
+        >> : never
+      : "Rule values must be single literals"
+    : "Unknown verification rule"
+
+type RuleErrors<W extends Workflow, Name extends string, R extends Rule> =
+  R extends Rule ? Exclude<keyof R, "on"> extends never ? `Missing rule for ${Name}`
+    : { [K in keyof R]-?: FieldError<W, Name, Selected<R>, K, R[K]> }[keyof R]
+  : never
+
+type Errors<W extends Workflow, Rules extends Record<string, Rule>> =
+  Rules extends Record<string, Rule> ? [keyof Rules] extends [never] ? "Missing verification rules"
+    : {
+      [N in keyof Rules]-?: N extends W[typeof calls][number]
+        ? RuleErrors<W, N, Rules[N]>
+        : N extends string ? `Unknown operation: ${N}` : "Operation names must be strings"
+    }[keyof Rules]
+  : never
+
+type VerifyInput<W extends Workflow, Rules extends Record<string, Rule>> = (W | Checked<W>) & (
+  [Errors<NoInfer<W>, Rules>] extends [never] ? unknown : { error: Errors<NoInfer<W>, Rules> }
+)
+
+export interface Verification<Rules extends Record<string, Rule>> {
+  <W extends Workflow>(self: VerifyInput<W, Rules>): Checked<W>
+}
+
+type Suggestions<Names extends string> = {
+  [Name in Names]?: Rule<Exclude<Names, Name>>
+}
+
+/** Verify every named requirement for one run of a tracked workflow. */
+export function verify<W extends Workflow, const Rules extends Record<string, Rule>>(
+  rules: Inline<W, Rules & Suggestions<W[typeof calls][number]>>,
+): (self: VerifyInput<W, Rules>) => Checked<W>
+export function verify<const Rules extends Record<string, Rule>>(rules: Rules): Verification<Rules>
+export function verify(_rules: Record<string, Rule>) {
+  return checked
+}

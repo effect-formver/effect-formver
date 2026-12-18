@@ -30,7 +30,7 @@ const retryAll = payment.pipe(
 )
 export type ChargeLimit = V.Infer<typeof retryAll>["operations"]["charge"]["max"] // 3
 // @ts-expect-error A retry can invoke charge again.
-retryAll.pipe(V.assertAtMost("charge", 1))
+retryAll.pipe(V.verify({ charge: { atMost: 1 } }))
 
 console.log(await Effect.runPromise(Effect.match(checkout, {
   onSuccess: receipt => receipt,

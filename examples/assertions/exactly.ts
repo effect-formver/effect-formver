@@ -7,8 +7,8 @@ const poll = Effect.suspend(() =>
   ++attempts === 2 ? Effect.succeed("ready") : Effect.fail("pending")
 ).pipe(V.operation("poll"), V.retry({ times: 2 }))
 
-poll.pipe(V.assertExactly("poll", 3, { on: "failure" }))
+const checked = poll.pipe(V.verify({ poll: { exactly: 3, on: "failure" } }))
 // @ts-expect-error The first or second attempt could succeed.
-poll.pipe(V.assertExactly("poll", 3, { on: "success" }))
+poll.pipe(V.verify({ poll: { exactly: 3, on: "success" } }))
 
-console.log(await Effect.runPromise(poll), attempts) // ready 2
+console.log(await Effect.runPromise(checked.effect), attempts) // ready 2

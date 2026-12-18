@@ -12,12 +12,14 @@ const publish = Effect.succeed("published").pipe(V.operation("publish"))
 const refresh = read.pipe(
   V.retry({ times: 2 }),
   V.andThen(publish),
-  V.assertExactly("read", 3, { on: "failure" }),
-  V.assertNever("publish"),
+  V.verify({
+    read: { exactly: 3, on: "failure" },
+    publish: { never: true },
+  }),
 )
 
 // @ts-expect-error No successful completion exists to check.
-refresh.pipe(V.assertAtLeast("publish", 1, { on: "success" }))
+refresh.pipe(V.verify({ publish: { atLeast: 1, on: "success" } }))
 
 const outcome = await Effect.runPromise(Effect.match(refresh.effect, {
   onFailure: error => error,

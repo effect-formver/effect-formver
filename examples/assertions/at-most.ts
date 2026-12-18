@@ -8,7 +8,7 @@ const save = Effect.suspend(() =>
 ).pipe(V.operation("save"))
 
 // Retrying only save leaves charge outside the retry loop.
-const once = V.assertAtMost("charge", 1)
+const once = V.verify({ charge: { atMost: 1 } })
 const safe = charge.pipe(V.andThen(save.pipe(V.retry({ times: 1 }))), once)
 
 // @ts-expect-error Retrying the whole sequence could charge twice.

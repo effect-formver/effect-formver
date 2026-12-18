@@ -14,9 +14,10 @@ for (const available of [true, false]) {
         Effect.sync(() => console.log("released", resource.id, status)).pipe(V.operation("release"))
       return use.pipe(V.matchEffect({ onSuccess: release, onFailure: release }))
     }),
-    V.assertBefore("acquire", "release"),
-    V.assertImplies("acquire", "release"),
-    V.assertExactly("release", 1),
+    V.verify({
+      acquire: { before: "release" },
+      release: { exactly: 1 },
+    }),
   )
   await Effect.runPromise(job.effect)
 }

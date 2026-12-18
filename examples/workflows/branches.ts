@@ -8,11 +8,16 @@ const render = Effect.sync(() => console.log("render")).pipe(V.operation("render
 for (const offline of [true, false]) {
   // Choose an Effect before composing the workflow. Both choices can succeed.
   const load = offline ? cache : network
-  const page = load.pipe(V.andThen(render), V.assertExactly("render", 1))
-  page.pipe(V.assertBetween("network", 0, 1))
+  const page = load.pipe(
+    V.andThen(render),
+    V.verify({
+      render: { exactly: 1 },
+      network: { atMost: 1, exclusive: "cache" },
+    }),
+  )
 
   // @ts-expect-error Even a successful page can skip the network.
-  page.pipe(V.assertAtLeast("network", 1, { on: "success" }))
+  page.pipe(V.verify({ network: { atLeast: 1, on: "success" } }))
 
   console.log(offline ? "offline" : "online")
   await Effect.runPromise(page.effect)

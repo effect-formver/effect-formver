@@ -12,12 +12,14 @@ for (const approved of [true, false]) {
       onSuccess: payment => Effect.succeed(`saved ${payment.id}`).pipe(V.operation("save")),
       onFailure: reason => Effect.succeed(`notified: ${reason}`).pipe(V.operation("notify")),
     }),
-    V.assertBefore("charge", "save"), // Save needs a prior charge.
-    V.assertImplies("notify", "charge"), // Order doesn't matter for implication.
-    V.assertExclusive("save", "notify"), // No completion includes both.
+    V.verify({
+      charge: { before: "save" }, // Every save needs a prior charge.
+      notify: { implies: "charge" }, // Order doesn't matter for implication.
+      save: { exclusive: "notify" }, // No completion includes both.
+    }),
   )
 
   // @ts-expect-error A decline reaches notify without ever saving.
-  checkout.pipe(V.assertImplies("notify", "save"))
+  checkout.pipe(V.verify({ notify: { implies: "save" } }))
   console.log(await Effect.runPromise(checkout.effect))
 }

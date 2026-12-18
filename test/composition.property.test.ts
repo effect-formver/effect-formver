@@ -40,9 +40,9 @@ it.effect.prop("compiler rules agree with executions of generated workflows", { 
 
     // Specialize the same shape to literals for TypeScript. The oracle reads
     // observed invocations only, without consulting the verifier's metadata.
-    const check = (holds: boolean, rule: string, ...args: (string | number)[]) =>
+    const check = (holds: boolean, rule: string, value: string | number) =>
       (holds ? "" : "// @ts-expect-error observed a counterexample\n") +
-      `workflow.pipe(V.${rule}(${args.map(arg => JSON.stringify(arg)).join(", ")}, { on: "${on}" }))`
+      `workflow.pipe(V.verify({ save: { ${rule}: ${JSON.stringify(value)}, on: "${on}" } }))`
     const saves = traces.map(path => path.filter(name => name === "save").length)
     const max = Math.max(...saves)
     const ordered = traces.every(path => !path.includes("notify") ||
@@ -68,10 +68,10 @@ it.effect.prop("compiler rules agree with executions of generated workflows", { 
       expectTypeOf<"notify" extends Save["before"] ? true : false>().toEqualTypeOf<${ordered}>()
       expectTypeOf<"notify" extends Save["implies"] ? true : false>().toEqualTypeOf<${implies}>()
       expectTypeOf<"notify" extends Save["exclusive"] ? true : false>().toEqualTypeOf<${exclusive}>()
-      ${check(true, "assertAtMost", "save", max)}
-      ${max ? check(false, "assertAtMost", "save", max - 1) : ""}
-      ${check(ordered, "assertBefore", "save", "notify")}
-      ${check(implies, "assertImplies", "save", "notify")}
-      ${check(exclusive, "assertExclusive", "save", "notify")}
+      ${check(true, "atMost", max)}
+      ${max ? check(false, "atMost", max - 1) : ""}
+      ${check(ordered, "before", "notify")}
+      ${check(implies, "implies", "notify")}
+      ${check(exclusive, "exclusive", "notify")}
     `)
   }), { timeout: 30_000, arbitrary: { runs: 12 } })

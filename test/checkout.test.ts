@@ -14,8 +14,10 @@ it.effect("charges once and passes the payment ID to both save attempts", () =>
         calls.push(`save ${payment.id}`)
         return calls.length === 2 ? Effect.fail("offline") : Effect.succeed("receipt")
       }).pipe(V.operation("save", { atMost: 2 }), V.retry({ times: 1 }))),
-      V.assertExactly("charge", 1),
-      V.assertBetween("save", 1, 2),
+      V.verify({
+        charge: { before: "save" },
+        save: { atLeast: 1, on: "success" },
+      }),
     )
     expect(calls).toEqual([])
     expect(yield* checkout.effect).toBe("receipt")

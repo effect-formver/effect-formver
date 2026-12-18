@@ -1,10 +1,14 @@
 import { Effect } from "effect"
 import * as V from "effect-formver"
 
-const charge = Effect.sync(() => {
+// This limit travels with charge through every tracked composition.
+const charge = V.operation("charge", { atMost: 1 })
+const payment = Effect.suspend(() => {
   console.log("charge")
-  return { id: "pay-42" }
-}).pipe(V.operation("charge"))
+  return process.argv.includes("--decline")
+    ? Effect.fail("declined")
+    : Effect.succeed({ id: "pay-42" })
+})
 
 function saveReceipt(id: string) {
   let attempts = 0
@@ -14,14 +18,15 @@ function saveReceipt(id: string) {
   }).pipe(V.operation("save"), V.retry({ times: 1 }))
 }
 
-export const chargeOnce = V.assertAtMost("charge", 1)
-export const checkout = charge.pipe(
+export const checkout = payment.pipe(
+  charge,
   V.flatMap(payment => saveReceipt(payment.id)),
-  chargeOnce,
-  V.assertBefore("charge", "save"),
-  V.assertImplies("charge", "save", { on: "success" }),
-  V.assertExactly("save", 2, { on: "failure" }),
+  // A decline skips save. Require a save only for a successful checkout.
+  V.verify({ save: { atLeast: 1, on: "success" } }),
 )
 
 export type CheckoutCalls = V.Calls<typeof checkout> // { charge: 1; save: 2 }
-console.log(await Effect.runPromise(checkout.effect))
+console.log(await Effect.runPromise(Effect.match(checkout.effect, {
+  onSuccess: receipt => receipt,
+  onFailure: reason => reason,
+})))

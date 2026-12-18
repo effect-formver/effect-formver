@@ -9,13 +9,13 @@ for (const address of ["", "hello@example.com"]) {
   const delivery = validate.pipe(V.andThen(send))
 
   // Only validation can fail. No failed delivery can reach send.
-  delivery.pipe(V.assertNever("send", { on: "failure" }))
+  const checked = delivery.pipe(V.verify({ send: { never: true, on: "failure" } }))
   // @ts-expect-error A successful delivery does send.
-  delivery.pipe(V.assertNever("send"))
+  delivery.pipe(V.verify({ send: { never: true } }))
 
-  // Absent labels count as zero. Double-check spelling in prohibition rules.
-  delivery.pipe(V.assertNever("refund"))
-  console.log(await Effect.runPromise(Effect.match(delivery, {
+  // @ts-expect-error Even a prohibition must name an operation in the workflow.
+  delivery.pipe(V.verify({ sends: { never: true } }))
+  console.log(await Effect.runPromise(Effect.match(checked.effect, {
     onFailure: error => error,
     onSuccess: status => status,
   })))

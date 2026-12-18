@@ -8,8 +8,10 @@ const fetchPage = Effect.suspend(() =>
 ).pipe(V.operation("fetchPage"), V.retry({ times: 2 }))
 
 // Both endpoints count. Success can occur on any attempt.
-fetchPage.pipe(V.assertBetween("fetchPage", 1, 3, { on: "success" }))
+const checked = fetchPage.pipe(V.verify({
+  fetchPage: { atLeast: 1, atMost: 3, on: "success" },
+}))
 // @ts-expect-error A third attempt is possible.
-fetchPage.pipe(V.assertBetween("fetchPage", 1, 2))
+fetchPage.pipe(V.verify({ fetchPage: { atLeast: 1, atMost: 2 } }))
 
-console.log(await Effect.runPromise(fetchPage), attempts) // loaded 3
+console.log(await Effect.runPromise(checked.effect), attempts) // loaded 3
