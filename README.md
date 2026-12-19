@@ -50,7 +50,7 @@ Running an example alone skips typechecking. Run `bun run typecheck` or `bun run
 
 ### Operation budgets
 
-A budget takes a literal integer from 1 to 64. Every invocation counts, including a typed failure. All uses of the same label in one workflow share the strictest declared limit. Independent workflows have separate budgets.
+A budget takes a literal integer from 1 to 256. Every invocation counts, including a typed failure. All uses of the same label in one workflow share the strictest declared limit. Independent workflows have separate budgets.
 
 ```ts
 const save = V.operation("save", { atMost: 3 })
@@ -93,6 +93,29 @@ Every field is checked. The optional `on` applies to all fields for that label. 
 
 Existing `V.assert*` helpers remain available. For new checks, prefer `V.verify` to group requirements and catch misspelled labels. The older zero-count assertions allow absent labels.
 
+### Keep one decision across several steps
+
+If two callbacks both read the same flag, the verifier sees two independent choices. In the [shared decision example](examples/workflows/shared-decision.ts), that would allow page 1 to come from the cache and page 2 from the network. Choose the whole sequence in one callback so both pages use the same source.
+
+```ts
+const pages = mode.pipe(
+  V.flatMap(offline => offline
+    ? cache(1).pipe(V.andThen(cache(2)))
+    : network(1).pipe(V.andThen(network(2)))),
+  V.verify({ cache: { exclusive: "network" } }),
+)
+```
+
+Retry placement determines how long the choice lasts. Put the retry **inside** the callback to keep the selected source for every attempt.
+
+```ts
+const page = mode.pipe(
+  V.flatMap(offline => (offline ? cache(1) : network(1)).pipe(V.retry({ times: 1 }))),
+)
+```
+
+Putting `V.retry` after `V.flatMap` also retries `mode`. The [retry test](test/workflows.test.ts) shows how a cache miss can then lead to a network request on the same run.
+
 ## Inspect inferred behavior
 
 Hover `Facts` in the [inference example](examples/workflows/inference.ts) or inspect one operation at a time.
@@ -125,8 +148,8 @@ The compiler checks the examples and [workflow rule tests](test/verify.types.ts)
 Run the property tests with `bun run vitest run test/*.property.test.ts`. The `@effect/vitest` helpers derive [native Effect generators](https://effect.website/docs/v4/schema/arbitrary) from the input schemas.
 
 - [Checkout execution](test/checkout.property.test.ts) uses `it.effect.prop` to check 100 generated plans against the call order and final result of real Effect workflows. A separate test exhausts all nine saves.
-- [Compiler budgets](test/budgets.property.test.ts) uses `it.prop` to check 12 generated pairs of retry limits. Each pair must also fail verification if an untyped JSON value replaces a retry count or limit. Separate tests cover zero retries, the 64-call boundary and a one-call charge budget with an untyped retry count. Each case runs the local TypeScript compiler on a temporary fixture to check the exact count on failure and reject a budget one call too small using both contracts and explicit assertions.
-- [Generated workflow tests](test/composition.property.test.ts) vary success and failure handlers, operation reuse, retries and the selected outcome. For each generated shape they execute every possible sequence of leaf outcomes (up to 64 runs) and check inferred bounds, relationships and explicit assertions against the observed traces.
+- [Compiler budgets](test/budgets.property.test.ts) uses `it.prop` to check 12 generated pairs of retry limits. Each pair must also fail verification if an untyped JSON value replaces a retry count or limit. Separate tests cover zero retries, 65 and 256 calls, and a one-call charge budget with an untyped retry count. Each case runs the local TypeScript compiler on a temporary fixture to check the exact count on failure and reject a budget one call too small using both contracts and explicit assertions.
+- [Generated workflow tests](test/composition.property.test.ts) vary success and failure handlers, operation reuse, retries and the selected outcome. For each generated shape they execute every possible sequence of leaf outcomes (up to 4,096 runs) and check inferred bounds, relationships and explicit assertions against the observed traces.
 
 On failure, copy the entire token after `Replay:` into the failing test's options as a string, e.g. `arbitrary: { replay: '<token>' }`. Rerun the test, then restore `runs` to resume generation.
 
@@ -142,9 +165,11 @@ On failure, copy the entire token after `Replay:` into the failing test's option
 
 ## Scope
 
-Verification covers one run up to the check. Place `V.verify` after all tracked retries. Use single literal names and integer literals from 0 to 64 for workflow rules. The expanded workflow can contain up to 64 leaf executions to bound compiler work.
+Verification covers one run up to the check. Place `V.verify` after all tracked retries. Use single literal names and integer literals from 0 to 256 for workflow rules.
 
-The model conservatively admits all callback branches allowed by their return types. It does not reason about predicates or correlations between data values.
+The compiler supports **up to 256 invocations per operation name** in a modeled run. A two-step workflow with 255 retries can invoke each step 256 times, for 512 calls in total. Reusing a name shares its limit across all steps and retries. Unreachable steps consume no calls. Large or deeply nested types can still reach TypeScript’s own limits.
+
+The model admits all callback branches allowed by their return types. It cannot infer that separate predicates depend on the same data. [Group the dependent steps under one decision](#keep-one-decision-across-several-steps) when they must stay together.
 
 The model considers successful and typed-failure completions. It assumes the declared success and error types describe the possible outcomes and treats `never` as unreachable. It does not prove termination or cover defects, interruption or concurrency.
 

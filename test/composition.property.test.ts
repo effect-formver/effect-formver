@@ -6,18 +6,18 @@ import { checkTypes } from "./check-types"
 const Shape = Schema.Struct({
   recover: Schema.Boolean,
   repeatSave: Schema.Boolean,
-  retry: Schema.Boolean,
+  retries: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })),
   success: Schema.Boolean,
 })
 
 it.effect.prop("compiler rules agree with executions of generated workflows", { shape: Shape }, ({ shape }) =>
   Effect.gen(function* () {
-    const { recover, repeatSave, retry, success } = shape
+    const { recover, repeatSave, retries, success } = shape
     const on = success ? "success" : "failure"
     const traces: string[][] = []
     // At most three invocations per attempt. Enumerate every possible tape
-    // of typed leaf outcomes, including a different branch on the second try.
-    for (let tape = 0; tape < 2 ** (retry ? 6 : 3); tape++) {
+    // of typed leaf outcomes, including branch changes across up to four attempts.
+    for (let tape = 0; tape < 2 ** (3 * (retries + 1)); tape++) {
       const calls: string[] = []
       const leaf = (name: string) => Effect.suspend(() => {
         calls.push(name)
@@ -31,7 +31,7 @@ it.effect.prop("compiler rules agree with executions of generated workflows", { 
       }))
       const last = repeatSave ? save : notify
       const body = recover ? start.pipe(V.catch(() => last)) : start.pipe(V.flatMap(() => last))
-      const result = yield* Effect.match(retry ? body.pipe(V.retry({ times: 1 })) : body, {
+      const result = yield* Effect.match(Effect.retry(body, { times: retries }), {
         onSuccess: () => "success",
         onFailure: () => "failure",
       })
@@ -60,7 +60,7 @@ it.effect.prop("compiler rules agree with executions of generated workflows", { 
         V.operation("charge"),
         V.matchEffect({ onSuccess: () => save, onFailure: () => notify }),
         V.${recover ? "catch" : "flatMap"}(() => ${repeatSave ? "save" : "notify"}),
-        V.retry({ times: ${retry ? 1 : 0} }),
+        V.retry({ times: ${retries} }),
       )
       type Save = V.Infer<typeof workflow, "${on}">["operations"]["save"]
       expectTypeOf<Save["min"]>().toEqualTypeOf<${Math.min(...saves)}>()

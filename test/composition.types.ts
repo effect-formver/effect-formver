@@ -15,6 +15,19 @@ load.pipe(V.assertAtMost("cache", 1), V.assertExactly("fetch", 2, { on: "failure
 // @ts-expect-error A cache miss on the first attempt can become a hit on retry.
 load.pipe(V.assertNever("fetch", { on: "success" }))
 
+// Two different failed attempts can precede the successful one.
+declare const route: Effect.Effect<"cache" | "network" | "done">
+const miss = Effect.fail("miss").pipe(V.operation("cache"))
+const done = Effect.succeed("done").pipe(V.operation("done"))
+const retried = route.pipe(
+  V.operation("route"),
+  V.flatMap(source => source === "done" ? done : source === "cache" ? miss : offline),
+  V.retry({ times: 3 }),
+)
+retried.pipe(V.verify({ cache: { atMost: 3, on: "success" }, done: { exactly: 1, on: "success" } }))
+// @ts-expect-error A successful run can visit both failed sources before done.
+retried.pipe(V.verify({ cache: { exclusive: "fetch", on: "success" } }))
+
 declare const payment: Effect.Effect<{ id: number }, "declined", "gateway">
 declare const receipt: (id: number) => Effect.Effect<number, "offline", "storage">
 const charge = payment.pipe(V.operation("charge"))
@@ -57,11 +70,13 @@ load.pipe(V.assertBefore("check", "cache"))
 // @ts-expect-error The first attempt can be a cache hit.
 load.pipe(V.assertBefore("fetch", "cache"))
 
-// Preserve the original 64-invocation limit for callback composition and rules.
+// A callback can append a different label even when charge has no capacity left.
 const batch = charge.pipe(V.flatMap(({ id }) => receipt(id).pipe(V.operation("save"))))
 batch.pipe(V.retry({ times: 31 }), V.assertBefore("charge", "save"), V.assertAtMost("save", 32))
-// @ts-expect-error A 65th step cannot be appended to a full workflow.
-charge.pipe(V.retry({ times: 63 }), V.flatMap(() => cached))
+const full = charge.pipe(V.retry({ times: 255 }))
+full.pipe(V.flatMap(() => cached), V.assertBefore("charge", "cache"))
+// @ts-expect-error Appending another charge can exceed its own limit.
+full.pipe(V.flatMap(() => charge))
 // @ts-expect-error A callback cannot silently erase untracked invocations.
 charge.pipe(V.flatMap(({ id }) => receipt(id)))
 // @ts-expect-error Running an ordinary retry after a relation is also unsafe.

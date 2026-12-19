@@ -48,12 +48,26 @@ V.operation(dynamic)
 // @ts-expect-error Labelling an existing workflow again would erase its counts.
 retryAll.pipe(V.operation("charge"))
 
-// @ts-expect-error Refuse an expanded bound over 64 operations before hitting compiler limits.
-checkout.pipe(V.retry({ times: 32 }))
+// A long workflow keeps both counts and ordering after the short trace is compacted.
+const batch = checkout.pipe(V.retry({ times: 255 }))
+batch.pipe(V.verify({
+  charge: { exactly: 256, before: "save", on: "failure" },
+  save: { atMost: 256 },
+}))
+expectTypeOf<V.Calls<typeof batch>>().toEqualTypeOf<{ charge: 256; save: 256 }>()
+expectTypeOf<V.Infer<typeof batch>["operations"]["save"]["max"]>().toEqualTypeOf<256>()
+// @ts-expect-error A 257th charge is possible even without a declared budget.
+batch.pipe(V.andThen(charge))
+// @ts-expect-error A retry of the entire batch can exceed both limits.
+batch.pipe(V.retry({ times: 255 }))
+// @ts-expect-error A single fallible operation can exhaust all 257 attempts.
+charge.pipe(V.retry({ times: 256 }))
 
-const full = charge.pipe(V.retry({ times: 63 }))
-// @ts-expect-error Sequencing must enforce the same expansion limit.
-full.pipe(V.andThen(save))
+// An unreachable step consumes no capacity, even if it has the same name.
+Effect.fail("declined").pipe(
+  V.operation("charge"), V.retry({ times: 255 }), V.andThen(charge),
+  V.verify({ charge: { exactly: 256 } }),
+)
 
 const widened: V.Tracked<number, "Declined", { readonly gateway: true }, string[]> = twice
 // @ts-expect-error A widened trace must not look like zero calls.

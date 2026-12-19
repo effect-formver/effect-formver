@@ -8,7 +8,7 @@ declare const paths: unique symbol
 declare const events: unique symbol
 declare const contracts: unique symbol
 
-// Each entry holds possible invocation counts as tuple lengths. A missing
+// Each entry holds invocation count bounds as tuple lengths. A missing
 // label counts as zero. An impossible outcome is never, not an empty tuple.
 type Counts = Record<string, 1[]>
 type Outcomes = { success: Counts; failure: Counts }
@@ -24,9 +24,12 @@ type Leaf<A, E, Name extends string> = {
 
 // keyof on a union would drop labels absent from any early exit.
 type Keys<C> = C extends Counts ? keyof C & string : never
+// Widen an oversized count before another retry can multiply it. Validate
+// rejects the resulting non-literal length even without a declared budget.
+type Sum<L extends 1[], R extends 1[]> = [...L, ...R]["length"] extends Bound ? [...L, ...R] : 1[]
 type Add<L extends Counts, R extends Counts, H = [EventOf<L>, EventOf<R>]> =
   [L] extends [never] ? never : [R] extends [never] ? never : {
-    [K in Keys<L> | Keys<R>]: [...Get<L, K>, ...Get<R, K>]
+    [K in Keys<L> | Keys<R>]: Sum<Get<L, K>, Get<R, K>>
   } & History<H>
 
 type Sequence<L extends Outcomes, R extends Outcomes> =
@@ -103,10 +106,21 @@ type Known<T> = IsAny<T> extends true ? never : unknown
 type Single<T, All = T> = IsAny<T> extends true ? never
   : T extends unknown ? [All] extends [T] ? T : never : never
 type Label<Name extends string> = {} extends Record<Name, 1> ? never : Single<Name>
-type UpTo<N extends number, Seen extends number[] = []> =
-  Seen["length"] extends N ? Seen[number] | N : UpTo<N, [...Seen, Seen["length"]]>
 
-type Bound = UpTo<64>
+// Advance in blocks until the target is a tuple index in the next block.
+type Block = [1, 1, 1, 1, 1, 1, 1, 1]
+type Advance<T extends 1[], N extends number> = `${N}` extends keyof [...T, ...Block] ? [1] : Block
+type Index<K> = K extends `${infer N extends number}` ? N : never
+type UpTo<N extends number, T extends 1[] = []> =
+  T["length"] extends N ? N | Index<keyof T> : UpTo<N, [...T, ...Advance<T, N>]>
+
+type MaxCalls = 256
+type Bound = UpTo<MaxCalls>
+
+// Preserve short tuples for old Tracked annotations. Longer workflows only
+// need the labels here. Paths retains the counts and ordering for each outcome.
+type TraceLength = UpTo<64>
+type Compact<T extends Trace> = T["length"] extends TraceLength ? T : T[number][]
 
 // Reject the entire options object when inference loses the literal.
 type LiteralOption<K extends string, V> = Record<K, V> & ([Single<V>] extends [never] ? never : unknown)
@@ -132,7 +146,7 @@ type Sequenced<L extends Workflow, R extends Workflow, Next extends Outcomes = P
   Effect.Success<R>,
   Effect.Error<L | R>,
   Effect.Services<L | R>,
-  [...L[typeof calls], ...R[typeof calls]],
+  Compact<[...L[typeof calls], ...R[typeof calls]]>,
   Sequence<Paths<L>, Next>,
   (L | R)[typeof contracts]
 >
@@ -143,13 +157,11 @@ export function andThen<R extends Workflow>(next: R & Known<Evidence<R>>) {
     Effect.flatMap(self, () => next) as Sequenced<L, R>
 }
 
-// Keep the first oversized trace for Validate to reject. Expanding the rest
-// would make the compiler build thousands of tuple entries for a known error.
 type Attempts<Steps extends Trace, Times extends number, Done extends 1[] = [], Out extends Trace = []> =
-  Out["length"] extends Bound
-    ? Done["length"] extends Times ? [...Out, ...Steps]
+  Out["length"] extends TraceLength
+    ? Done["length"] extends Times ? Compact<[...Out, ...Steps]>
       : Attempts<Steps, Times, [...Done, 1], [...Out, ...Steps]>
-    : Out
+    : Steps[number][]
 
 type Retried<W extends Workflow, Times extends number> =
   W extends Tracked<unknown, infer E, unknown, infer Steps, Outcomes, Contract>
@@ -160,11 +172,21 @@ type Retried<W extends Workflow, Times extends number> =
 type Pairs<T extends 1[], Half extends 1[] = []> =
   T extends [1, 1, ...infer Rest extends 1[]] ? Pairs<Rest, [...Half, 1]> : [Half, T]
 
+// Each count reaches its extrema by repeating one failed choice. Distribute
+// before doubling so an optional operation does not generate every subtotal.
+type Multiply<C extends 1[], N extends 1[], Acc extends 1[] = []> =
+  C extends 1[] ? N extends [] ? Acc
+    : Pairs<N> extends [infer Half extends 1[], infer Extra]
+      ? Multiply<Sum<C, C>, Half, Extra extends [] ? Acc : Sum<Acc, C>>
+      : never
+  : never
+
+// For a pair of labels, at most two attempts introduce a first occurrence.
+// Any shorter witness extends to the full retry count by repeating its last choice.
 type Repeat<F extends Counts, N extends 1[]> =
-  N extends [] ? History<[]> : N extends [1] ? F
-  : Pairs<N> extends [infer Half extends 1[], infer Extra]
-    ? Extra extends [] ? Repeat<Add<F, F>, Half> : Add<F, Repeat<Add<F, F>, Half>>
-    : never
+  N extends [] ? History<[]> : N extends [1] ? F : [F] extends [never] ? never : {
+    [K in Keys<F>]: Multiply<Get<F, K>, N>
+  } & History<[EventOf<F>, EventOf<F>]>
 
 // First and last successes cover count extrema. A shorter sequence of failures
 // has the same first-occurrence order if its last failure is repeated.
@@ -172,7 +194,7 @@ type RetryPaths<P extends Outcomes, Times extends number, Tried extends 1[] = []
   Tried["length"] extends Times ? P extends Outcomes ? {
     success: P["success"] | Add<Repeat<P["failure"], Tried>, P["success"]>
     failure: Add<Repeat<P["failure"], Tried>, P["failure"]>
-  } : never : RetryPaths<P, Times, [...Tried, 1]>
+  } : never : RetryPaths<P, Times, [...Tried, ...Advance<Tried, Times>]>
 
 type RetriedWorkflow<W extends Workflow, Times extends number> = Tracked<
   Effect.Success<W>, Effect.Error<W>, Effect.Services<W>, Retried<W, Times>,
@@ -187,9 +209,11 @@ type Violations<W extends Workflow, C = W[typeof contracts]> =
       : `${C["name"]} may run ${Exclude<Totals<W, C["name"], "all">, UpTo<C["atMost"]>>} times (budget: ${C["atMost"]})`
     : never
 
-type Validate<W extends Workflow> = W[typeof calls]["length"] extends Bound
+type OutOfRange<W extends Workflow, Name extends string = W[typeof calls][number]> =
+  Name extends string ? Totals<W, Name, "all"> extends Bound ? never : Name : never
+type Validate<W extends Workflow> = [OutOfRange<W>] extends [never]
   ? [Violations<W>] extends [never] ? unknown : { error: Violations<W> }
-  : { error: "Workflow exceeds 64 calls" }
+  : { error: `${OutOfRange<W>} may exceed ${MaxCalls} calls or has an unknown count` }
 
 // A union containing any collapses to any. Check before composition can
 // replace the original metadata with a new trace or path summary.
@@ -315,7 +339,7 @@ type Recovered<L extends Workflow, R extends Workflow> = Tracked<
   Effect.Success<L | R>,
   Effect.Error<R>,
   Effect.Services<L | R>,
-  [...L[typeof calls], ...R[typeof calls]],
+  Compact<[...L[typeof calls], ...R[typeof calls]]>,
   Recover<Paths<L>, Dynamic<R>>,
   (L | R)[typeof contracts]
 >
@@ -340,7 +364,7 @@ type Matched<L extends Workflow, S extends Workflow, F extends Workflow> = Track
   Effect.Success<S | F>,
   Effect.Error<S | F>,
   Effect.Services<L | S | F>,
-  [...L[typeof calls], ...(S | F)[typeof calls]],
+  Compact<[...L[typeof calls], ...(S | F)[typeof calls]]>,
   Match<Paths<L>, Dynamic<S>, Dynamic<F>>,
   (L | S | F)[typeof contracts]
 >
@@ -419,7 +443,7 @@ type Related<W extends Workflow, A extends string, O extends On, Forbidden, B = 
   : never
 
 type Operations<W extends Workflow, O extends On> =
-  number extends W[typeof calls]["length"] ? unknown
+  number extends Totals<W, W[typeof calls][number], "all"> ? unknown
   : string extends W[typeof calls][number] ? unknown
   : {
     [Name in W[typeof calls][number]]: {

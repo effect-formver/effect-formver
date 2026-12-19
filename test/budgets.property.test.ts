@@ -36,8 +36,8 @@ function checkBudget(inner: number, outer: number) {
   `)
 }
 
-// A single fallible leaf nested under two retry policies fits in 8 x 8 calls.
-const Retries = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 7 }))
+// A single fallible leaf nested under two retry policies fits in 16 x 16 calls.
+const Retries = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 15 }))
 
 it.prop(
   "nested retry exhaustion reaches exactly the product of the attempt counts",
@@ -47,7 +47,8 @@ it.prop(
 )
 
 it("zero retries allow exactly one attempt", () => checkBudget(0, 0))
-it("nested retries can reach the 64-call limit", () => checkBudget(7, 7))
+it("nested retries preserve the count past 64 calls", () => checkBudget(12, 4))
+it("nested retries can reach the per-operation limit", () => checkBudget(15, 15))
 
 it("a JSON retry count cannot certify a one-call charge budget", () => {
   checkTypes(`
