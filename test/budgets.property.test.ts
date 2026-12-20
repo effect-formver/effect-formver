@@ -25,6 +25,22 @@ function checkBudget(inner: number, outer: number) {
     // @ts-expect-error A workflow rule needs the same evidence as a budget.
     workflow.pipe(V.verify({ request: { atMost: config.limit } }))
 
+    // A preselected failed-only branch must not hide first-attempt success.
+    declare const choose: boolean
+    const read = request.pipe(V.operation("request"))
+    const offline = Effect.fail("timeout" as const).pipe(V.operation("request"), V.map(() => ""))
+    const selected = (choose ? read : offline).pipe(
+      V.retry({ times: ${inner} }), V.retry({ times: ${outer} }),
+    )
+    selected.pipe(V.assertBetween("request", 1, ${maximum}, { on: "success" }))
+    ${maximum > 1 ? `
+    // @ts-expect-error A successful first request skips every retry.
+    selected.pipe(V.assertExactly("request", ${maximum}))
+    ` : ""}
+
+    enum Limit { Configured = ${maximum} }
+    // @ts-expect-error A numeric enum member can receive a different runtime number.
+    workflow.pipe(V.verify({ request: { atMost: Limit.Configured } }))
     workflow.pipe(V.assertExactly("request", ${maximum}, { on: "failure" }))
     // @ts-expect-error All attempts may fail, so one fewer is insufficient.
     workflow.pipe(V.assertAtMost("request", ${maximum - 1}))

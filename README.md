@@ -50,7 +50,7 @@ Running an example alone skips typechecking. Run `bun run typecheck` or `bun run
 
 ### Operation budgets
 
-A budget takes a literal integer from 1 to 256. Every invocation counts, including a typed failure. All uses of the same label in one workflow share the strictest declared limit. Independent workflows have separate budgets.
+A budget takes a literal integer from 1 to 256. A string enum member and its underlying string share one operation name. Use plain numeric literals for budgets, retry counts and rules. TypeScript allows an arbitrary `number` variable where a numeric enum member is expected, so the verifier rejects numeric enum inputs. Every invocation counts, including a typed failure. All uses of the same label in one workflow share the strictest declared limit. Independent workflows have separate budgets.
 
 ```ts
 const save = V.operation("save", { atMost: 3 })
@@ -91,7 +91,30 @@ Every field is checked. The optional `on` applies to all fields for that label. 
 
 `on` selects completions of the entire workflow. The default `"all"` includes successes and typed failures. A failed attempt followed by a successful retry counts toward `"success"`. An impossible selection fails verification. Relations count invocations and do not match individual IDs or prove an operation succeeded.
 
-Existing `V.assert*` helpers remain available. For new checks, prefer `V.verify` to group requirements and catch misspelled labels. The older zero-count assertions allow absent labels.
+Existing `V.assert*` helpers remain available. For new checks, prefer `V.verify` to group requirements and catch misspelled labels. The older zero-count assertions allow absent labels. If their options can be `undefined`, the check must pass both with the selected outcome and with the default `"all"`.
+
+### Transform a value and release a resource
+
+Use `V.map` for a pure transformation and `V.tap` for a tracked side effect that keeps the original value. Use `V.ensuring` for cleanup with no typed failure. If the audit fails, the cleanup runs and the caller still receives the audit error.
+
+```ts
+declare const read: Effect.Effect<{ id: number }, "Offline">
+declare const audit: (id: number) => Effect.Effect<void, "LogFailed">
+declare const release: Effect.Effect<void>
+
+const job = read.pipe(
+  V.operation("read"),
+  V.map(row => row.id),
+  V.tap(id => audit(id).pipe(V.operation("audit"))),
+  V.ensuring(release.pipe(V.operation("release"))),
+  V.verify({
+    release: { exactly: 1 },
+    audit: { exactly: 1, before: "release", on: "success" },
+  }),
+)
+```
+
+On success, `job.effect` returns the numeric ID. Place `V.ensuring` after `V.retry` to release once per run, or before it to release after each attempt. For resources acquired during a workflow, [attach cleanup inside the successful acquisition callback](examples/workflows/release.ts).
 
 ### Keep one decision across several steps
 
@@ -114,6 +137,8 @@ const page = mode.pipe(
 )
 ```
 
+A choice made before labeling, such as `(offline ? local : remote).pipe(V.operation("read"), V.retry({ times: 1 }))`, also stays fixed. The two Effects can return different types. Keep each choice tracked if either side already has a label. Combining a tracked Effect with an ordinary Effect can erase the tracking information in TypeScript.
+
 Putting `V.retry` after `V.flatMap` also retries `mode`. The [retry test](test/workflows.test.ts) shows how a cache miss can then lead to a network request on the same run.
 
 ## Inspect inferred behavior
@@ -132,6 +157,10 @@ For the opening checkout, `Charge` has `min: 1`, `max: 1` and `before: "save"`. 
 - `operations` shows bounds and relationships. A relation of `never` means no matching label was inferred. Relationships involving a label that cannot run on the selected paths are omitted.
 - The optional second argument selects `"all"`, `"success"` or `"failure"` for operations. An impossible selection gives `operations: never`. Native pipelines and widened traces without a finite set of steps give `operations: unknown` when tracking evidence is missing.
 
+Keep the inferred workflow type when passing it through a helper. A manual `Tracked` annotation can erase the order and counts. A finite tuple of literal labels still gives conservative upper bounds. If only the trace is widened, the verifier can still recover names from intact counts. If the counts are lost too, a name such as `string` can overlap any label and the bounds become unknown.
+
+With a generic mapper such as `const identity = <T>(value: T) => value`, use `read.pipe(V.map(identity))` to infer the input from the pipeline. In `V.map(identity)(read)`, TypeScript can infer `unknown` for the result before it sees `read`.
+
 Inferred facts change with the workflow. Declare a budget or a workflow rule for requirements that should break the build if violated.
 
 ## More examples
@@ -141,21 +170,25 @@ Inferred facts change with the workflow. Declare a budget or a workflow rule for
 - [Branches](examples/workflows/branches.ts) checks mutually exclusive cache and network paths.
 - [Exhausted retries](examples/workflows/exhausted-retries.ts) shows an unreachable success and a skipped publish step.
 
-The compiler checks the examples and [workflow rule tests](test/verify.types.ts). To inspect a rejection, remove the associated `// @ts-expect-error` line and run `bun run typecheck`.
+The compiler checks the examples and [workflow rule tests](test/verify.types.ts). The [declaration test](test/declarations.test.ts) also imports exported steps into a second TypeScript project and checks that their budgets still apply. To inspect a rejection, remove the associated `// @ts-expect-error` line and run `bun run typecheck`.
 
 ## Property tests
 
 Run the property tests with `bun run vitest run test/*.property.test.ts`. The `@effect/vitest` helpers derive [native Effect generators](https://effect.website/docs/v4/schema/arbitrary) from the input schemas.
 
 - [Checkout execution](test/checkout.property.test.ts) uses `it.effect.prop` to check 100 generated plans against the call order and final result of real Effect workflows. A separate test exhausts all nine saves.
-- [Compiler budgets](test/budgets.property.test.ts) uses `it.prop` to check 12 generated pairs of retry limits. Each pair must also fail verification if an untyped JSON value replaces a retry count or limit. Separate tests cover zero retries, 65 and 256 calls, and a one-call charge budget with an untyped retry count. Each case runs the local TypeScript compiler on a temporary fixture to check the exact count on failure and reject a budget one call too small using both contracts and explicit assertions.
-- [Generated workflow tests](test/composition.property.test.ts) vary success and failure handlers, operation reuse, retries and the selected outcome. For each generated shape they execute every possible sequence of leaf outcomes (up to 4,096 runs) and check inferred bounds, relationships and explicit assertions against the observed traces.
+- [Transformations and cleanup](test/transformations.property.test.ts) checks 50 generated read and audit plans with cleanup inside and outside the retry.
+- [Compiler budgets](test/budgets.property.test.ts) uses `it.prop` to check 12 generated pairs of retry limits. They also check first-attempt success on a preselected branch and reject numeric enum limits and untyped JSON inputs. Separate tests cover zero retries, 65 and 256 calls, and a one-call charge budget with an untyped retry count. Each case runs the local TypeScript compiler on a temporary fixture to check the exact count on failure and reject a budget one call too small using both contracts and explicit assertions.
+- [Generated workflow tests](test/composition.property.test.ts) vary handlers, operation reuse, retries and cleanup placement. Each shape runs every possible sequence of leaf outcomes (up to 4,096 runs). The tests compare bounds for all four operations and relationships for every ordered pair against the observed traces for success, failure and all completions.
 
 On failure, copy the entire token after `Replay:` into the failing test's options as a string, e.g. `arbitrary: { replay: '<token>' }`. Rerun the test, then restore `runs` to resume generation.
 
 ## What the compiler checks
 
 - `operation(name)` counts each execution of that leaf once, including failures. Put the label directly on the Effect representing one operation. Reuse the same name for calls sharing a budget.
+- `map(value => result)` transforms a successful value without adding an operation.
+- `tap(value => next)` runs a tracked Effect on success. It retains the original value if the tap succeeds and propagates its typed failure otherwise.
+- `ensuring(finalizer)` runs tracked cleanup after success or typed failure and preserves the original result. The finalizer must have error type `never`.
 - `andThen(next)` runs the second Effect only if the first succeeds. A typed failure can end the sequence early.
 - `flatMap(value => next)` builds a tracked step from the result. Return a conditional expression to choose between tracked branches. Each attempt can choose differently.
 - `catch(error => fallback)` recovers a typed failure. The original calls still count. A successful fallback counts as a successful workflow.

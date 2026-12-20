@@ -56,3 +56,33 @@ it.effect("256 read and write attempts fit in one workflow", () =>
     expect({ result, reads, writes }).toEqual({ result: "offline", reads: 256, writes: 256 })
   }),
 )
+
+it.effect("a preselected read can succeed once or exhaust both attempts", () =>
+  Effect.gen(function* () {
+    enum Op { Read = "read" }
+    for (const online of [true, false]) {
+      let attempts = 0
+      const read = Effect.suspend(() => {
+        attempts++
+        return online ? Effect.succeed(42) : Effect.fail("offline")
+      }).pipe(V.operation(Op.Read))
+      const failed = Effect.suspend(() => {
+        attempts++
+        return Effect.fail("offline")
+      }).pipe(V.operation("read"), V.map(() => 42))
+      const selected = (online ? read : failed).pipe(V.retry({ times: 1 }))
+      // @ts-expect-error The first branch can succeed before retrying.
+      selected.pipe(V.assertExactly("read", 2))
+      // @ts-expect-error The enum and the plain label refer to the same operation.
+      selected.pipe(V.assertNever(Op.Read))
+      const checked = selected.pipe(V.verify({ read: { atLeast: 1, atMost: 2 } }))
+      const result = yield* Effect.match(checked.effect, {
+        onSuccess: value => value,
+        onFailure: error => error,
+      })
+      expect({ result, attempts }).toEqual(online
+        ? { result: 42, attempts: 1 }
+        : { result: "offline", attempts: 2 })
+    }
+  }),
+)

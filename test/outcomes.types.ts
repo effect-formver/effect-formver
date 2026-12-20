@@ -60,3 +60,21 @@ expectTypeOf<V.Calls<typeof annotated>>().toEqualTypeOf<{ save: 1 }>()
 annotated.pipe(V.assertAtMost("save", 1))
 // @ts-expect-error A trace alone gives no lower bound.
 annotated.pipe(V.assertAtLeast("save", 1))
+
+// A variable can also omit the selection. In that case all completions count.
+declare const maybeSuccess: { on: "success" } | undefined
+// @ts-expect-error A decline skips save when no options are supplied.
+checkout.pipe(V.assertAtLeast("save", 1, maybeSuccess))
+declare const maybeFailure: { on: "failure" } | undefined
+// @ts-expect-error A successful run logs when no options are supplied.
+notify.pipe(V.assertNever("log", maybeFailure))
+// @ts-expect-error A failed charge skips the log when no options are supplied.
+notify.pipe(V.assertImplies("charge", "log", maybeSuccess))
+declare const selection: "success" | "failure"
+// @ts-expect-error The failure selection is impossible.
+log.pipe(V.assertExactly("log", 1, { on: selection }))
+log.pipe(V.assertExactly("log", 1, undefined))
+checkout.pipe(V.assertAtLeast<"save", 1, "success">("save", 1, { on: "success" }))
+// @ts-expect-error The optional selector can request a nonexistent failure.
+log.pipe(V.assertExactly("log", 1, maybeFailure))
+log.pipe(V.assertExactly("log", 1, maybeSuccess))

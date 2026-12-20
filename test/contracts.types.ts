@@ -78,3 +78,10 @@ function widen<P extends { success: Record<string, 1[]>; failure: Record<string,
 }
 // @ts-expect-error The contract could still refer to charge.
 widen(paid).pipe(V.retry({ times: 1 }))
+
+// A wrapper may preserve the label while widening the limit.
+const uncertain: V.Tracked<number, "declined", "gateway", ["charge"],
+  { success: { charge: [1] }; failure: { charge: [1] } }, { name: "charge"; atMost: 1 | 2 }
+> = paid
+// @ts-expect-error The original one-call contract still applies.
+uncertain.pipe(V.retry({ times: 1 }))

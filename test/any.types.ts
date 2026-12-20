@@ -55,3 +55,12 @@ declare const erasedCounts: V.Tracked<string, never, never, ["charge"], {
 }>
 // @ts-expect-error A known label with an erased count cannot establish an exact count.
 erasedCounts.pipe(V.verify({ charge: { exactly: 1 } }))
+
+// A mapped payload can be any. Tap and cleanup must return tracked Effects.
+start.pipe(V.map(() => untyped), V.assertExactly("start", 1))
+// @ts-expect-error A tap with an erased result can hide another call.
+start.pipe(V.tap(() => untyped))
+// @ts-expect-error Erased cleanup can hide another call.
+start.pipe(V.ensuring(untyped))
+// @ts-expect-error Mapping an untyped workflow cannot restore its history.
+V.map(() => 1)(untyped)

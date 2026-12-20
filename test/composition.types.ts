@@ -102,3 +102,37 @@ offline.pipe(handle)
 
 const fallback = V.catch(() => cached)
 offline.pipe(fallback, V.assertExactly("cache", 1))
+
+// Even when both branches have identical Effect channels, a mapped failure
+// must not erase the successful paths of the other branch.
+declare const choice: boolean
+declare const lookup: Effect.Effect<number, string>
+const read = lookup.pipe(V.operation("read"))
+const failedRead = Effect.fail("offline").pipe(V.operation("read"), V.map(() => 1))
+const selectedRead = choice ? read : failedRead
+const reads = selectedRead.pipe(V.retry({ times: 1 }))
+reads.pipe(V.assertAtLeast("read", 1, { on: "success" }))
+// @ts-expect-error A successful first attempt only runs once.
+reads.pipe(V.assertExactly("read", 2))
+
+const selected = choice ? cached : done.pipe(V.map(() => 1))
+V.assertAtMost("cache", 1)(selected)
+selected.pipe(V.verify({ cache: { atMost: 1 } }), V.assertExclusive("cache", "done"))
+// @ts-expect-error One preselected branch runs cache.
+selected.pipe(V.verify({ cache: { never: true } }))
+
+// Choosing a leaf once keeps its possible completions together on retry.
+declare const query: Effect.Effect<number, "busy", "db">
+declare const local: Effect.Effect<string, never, "cache">
+const source = choice ? query : local
+const request = source.pipe(V.operation("request"))
+expectTypeOf<Effect.Success<typeof request>>().toEqualTypeOf<number | string>()
+expectTypeOf<Effect.Error<typeof request>>().toEqualTypeOf<"busy">()
+expectTypeOf<Effect.Services<typeof request>>().toEqualTypeOf<"db" | "cache">()
+expectTypeOf(V.operation("request")(source)).toEqualTypeOf<typeof request>()
+const fixed = choice ? Effect.succeed(1) : Effect.fail("offline")
+const tried = fixed.pipe(V.operation("request"), V.retry({ times: 2 }))
+tried.pipe(V.assertExactly("request", 1, { on: "success" }))
+tried.pipe(V.assertExactly("request", 3, { on: "failure" }))
+// @ts-expect-error The selected failing leaf can exhaust the retries.
+tried.pipe(V.assertExactly("request", 1))
