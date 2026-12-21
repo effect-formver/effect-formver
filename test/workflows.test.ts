@@ -2,6 +2,14 @@ import { expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 import * as V from "effect-formver"
 
+it("untyped retry options cannot turn a finite workflow into an unlimited retry", () => {
+  for (const times of [undefined, -1, 0.5, "2", NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    const options = times === undefined ? {} : { times }
+    // @ts-expect-error Simulate JavaScript callers without static checks.
+    expect(() => V.retry(options)).toThrow(/non-negative safe integer/)
+  }
+})
+
 it.effect("retrying the selected branch keeps the original choice", () =>
   Effect.gen(function* () {
     const calls: string[] = []
@@ -34,26 +42,27 @@ it.effect("retrying the selected branch keeps the original choice", () =>
   }),
 )
 
-it.effect("256 read and write attempts fit in one workflow", () =>
+it.effect("nested retries can run 1,024 read and write attempts in one workflow", () =>
   Effect.gen(function* () {
     let reads = 0
     let writes = 0
-    const read = Effect.sync(() => ++reads).pipe(V.operation("read", { atMost: 256 }))
+    const read = Effect.sync(() => ++reads).pipe(V.operation("read", { atMost: 1_024 }))
     const write = Effect.suspend(() => {
       writes++
       return Effect.fail("offline")
-    }).pipe(V.operation("write", { atMost: 256 }))
+    }).pipe(V.operation("write", { atMost: 1_024 }))
 
     const batch = read.pipe(
       V.andThen(write),
-      V.retry({ times: 255 }),
-      V.verify({ read: { exactly: 256, before: "write" }, write: { exactly: 256 } }),
+      V.retry({ times: 31 }),
+      V.retry({ times: 31 }),
+      V.verify({ read: { exactly: 1_024, before: "write" }, write: { exactly: 1_024 } }),
     )
     const result = yield* Effect.match(batch.effect, {
       onSuccess: () => "unexpected success",
       onFailure: error => error,
     })
-    expect({ result, reads, writes }).toEqual({ result: "offline", reads: 256, writes: 256 })
+    expect({ result, reads, writes }).toEqual({ result: "offline", reads: 1_024, writes: 1_024 })
   }),
 )
 

@@ -73,7 +73,7 @@ load.pipe(V.assertBefore("fetch", "cache"))
 // A callback can append a different label even when charge has no capacity left.
 const batch = charge.pipe(V.flatMap(({ id }) => receipt(id).pipe(V.operation("save"))))
 batch.pipe(V.retry({ times: 31 }), V.assertBefore("charge", "save"), V.assertAtMost("save", 32))
-const full = charge.pipe(V.retry({ times: 255 }))
+const full = payment.pipe(V.operation("charge", { atMost: 256 }), V.retry({ times: 255 }))
 full.pipe(V.flatMap(() => cached), V.assertBefore("charge", "cache"))
 // @ts-expect-error Appending another charge can exceed its own limit.
 full.pipe(V.flatMap(() => charge))
@@ -136,3 +136,14 @@ tried.pipe(V.assertExactly("request", 1, { on: "success" }))
 tried.pipe(V.assertExactly("request", 3, { on: "failure" }))
 // @ts-expect-error The selected failing leaf can exhaust the retries.
 tried.pipe(V.assertExactly("request", 1))
+
+// Existing helpers can annotate two complete alternative traces. Mixing the
+// labels at each position would admit a cache/network pair in this annotation.
+const start = Effect.succeed(true).pipe(V.operation("start"))
+const first = Effect.succeed(1).pipe(V.operation("first"))
+const second = Effect.succeed(2).pipe(V.operation("second"))
+const correlated: V.Tracked<number, never, never,
+  ["start", "first", "first"] | ["start", "second", "second"]
+> = start.pipe(V.flatMap(flag =>
+  flag ? first.pipe(V.andThen(first)) : second.pipe(V.andThen(second))))
+correlated.pipe(V.assertAtMost("first", 2))

@@ -1,6 +1,10 @@
 # effect-formver
 
-Check how often named operations run and how they relate in an Effect v4 workflow. TypeScript 7+ checks the rules at compile time. No runtime counters or source scanning are required.
+Check how often named operations run and how they relate in an Effect v4 workflow. Use TypeScript 7+ to verify all modeled paths, or observe one execution with Effect.
+
+- `V.verify` checks a tracked workflow at compile time. A failing rule breaks the build.
+- `V.audit` runs an Effect and reports what actually happened, including defects and interruption.
+- `V.enforce` can block a call before it starts and checks the remaining rules when the run finishes.
 
 ## Start with checkout
 
@@ -47,10 +51,13 @@ Running an example alone skips typechecking. Run `bun run typecheck` or `bun run
 | A particular workflow or outcome | [Check the workflow](examples/assertions/at-most.ts) with `V.verify({ charge: { atMost: 1 } })`. Plain labels are enough. |
 | Both | [Combine them](examples/workflows/checkout.ts). Every requirement must hold. A looser workflow rule cannot override an operation budget. |
 | Exploring the current behavior | [Inspect the inferred facts](examples/workflows/inference.ts) with `V.Infer<typeof checkout>`. |
+| A native pipeline or a runtime limit | [Observe a run or guard a side effect](examples/workflows/audit.ts) with `V.audit` or `V.enforce`. |
 
 ### Operation budgets
 
-A budget takes a literal integer from 1 to 256. A string enum member and its underlying string share one operation name. Use plain numeric literals for budgets, retry counts and rules. TypeScript allows an arbitrary `number` variable where a numeric enum member is expected, so the verifier rejects numeric enum inputs. Every invocation counts, including a typed failure. All uses of the same label in one workflow share the strictest declared limit. Independent workflows have separate budgets.
+Every invocation counts, including one that fails. All uses of the same label in a tracked workflow share the strictest declared limit. Independent runs have separate budgets. A string enum member and its underlying string share one operation name.
+
+Use a positive safe integer literal for a budget. Retry counts and workflow rules also allow zero. The compiler rejects numeric enum members because TypeScript can assign an arbitrary `number` variable to them. At runtime, `V.retry` also rejects missing and invalid counts so untyped configuration cannot accidentally enable unlimited retries.
 
 ```ts
 const save = V.operation("save", { atMost: 3 })
@@ -63,7 +70,7 @@ const safe = payment.pipe(charge, V.andThen(receipt.pipe(V.retry({ times: 2 })))
 payment.pipe(charge, V.andThen(receipt), V.retry({ times: 1 }))
 ```
 
-Without a final `V.verify`, the result is runnable directly with `Effect.runPromise(safe)`. Keep using tracked combinators. Native `Effect.retry` can erase the evidence and bypass a budget.
+Without a final `V.verify`, the result is runnable directly with `Effect.runPromise(safe)`. Keep using tracked combinators for a static proof. A native `Effect.retry` can drop the evidence. Put [`V.enforce()`](#observe-or-guard-a-real-execution) around the entire native run to guard a budget.
 
 ### Workflow rules
 
@@ -116,20 +123,30 @@ const job = read.pipe(
 
 On success, `job.effect` returns the numeric ID. Place `V.ensuring` after `V.retry` to release once per run, or before it to release after each attempt. For resources acquired during a workflow, [attach cleanup inside the successful acquisition callback](examples/workflows/release.ts).
 
+For a generic transformation like `const wrap = <T>(value: T) => ({ value })`, use `V.map(tracked, wrap)` so TypeScript sees the input when inferring the result. A standalone `V.map(wrap)` can infer `unknown` before it sees the workflow. A generic identity function also works as `V.map(identity)(tracked)`.
+
 ### Keep one decision across several steps
 
-If two callbacks both read the same flag, the verifier sees two independent choices. In the [shared decision example](examples/workflows/shared-decision.ts), that would allow page 1 to come from the cache and page 2 from the network. Choose the whole sequence in one callback so both pages use the same source.
+Two independent callbacks can each choose either source, even if their implementations read the same flag. [Make the shared decision explicit](examples/workflows/shared-decision.ts) to prove that both pages use the same source.
 
 ```ts
+const page = (n: number) => V.branch({
+  onTrue: () => cache(n),
+  onFalse: () => network(n),
+})
+
 const pages = mode.pipe(
-  V.flatMap(offline => offline
-    ? cache(1).pipe(V.andThen(cache(2)))
-    : network(1).pipe(V.andThen(network(2)))),
+  V.decide(offline => offline),
+  page(1),
+  page(2),
+  V.endDecision,
   V.verify({ cache: { exclusive: "network" } }),
 )
 ```
 
-Retry placement determines how long the choice lasts. Put the retry **inside** the callback to keep the selected source for every attempt.
+`V.decide` evaluates the predicate once when `mode` succeeds. Each `V.branch` receives the previous value on its side of the decision. The two handlers can return different types. `V.endDecision` returns the last selected value. Keep the branches together, since a general transformation like `V.map` can change the decision.
+
+For one choice, `V.flatMap` alone is enough. Put the retry **inside** the callback to keep the selected source for every attempt.
 
 ```ts
 const page = mode.pipe(
@@ -139,7 +156,54 @@ const page = mode.pipe(
 
 A choice made before labeling, such as `(offline ? local : remote).pipe(V.operation("read"), V.retry({ times: 1 }))`, also stays fixed. The two Effects can return different types. Keep each choice tracked if either side already has a label. Combining a tracked Effect with an ordinary Effect can erase the tracking information in TypeScript.
 
-Putting `V.retry` after `V.flatMap` also retries `mode`. The [retry test](test/workflows.test.ts) shows how a cache miss can then lead to a network request on the same run.
+Putting `V.retry` around the whole decision or after `V.flatMap` retries `mode` too. The [retry test](test/workflows.test.ts) shows how a cache miss can then lead to a network request on the same run.
+
+### Run independent operations in parallel
+
+[`V.parallel([profile, unread])`](examples/workflows/parallel.ts) starts a fixed, nonempty tuple of tracked Effects concurrently. Supply the tuple inline or declare it with `as const`. Mutable tuples are rejected because `push` can change their length without updating their TypeScript type. The group takes a snapshot at construction.
+
+The group waits for every typed result and returns the values in input order. If several children fail, the first typed error in input order wins. Defects and interruption follow Effect's cancellation behavior.
+
+Budgets include every sibling. The compiler allows either sibling to start first, while both precede a continuation that runs after they succeed. Use `V.audit` around native concurrency when you want to check the order observed in one run.
+
+## Observe or guard a real execution
+
+Label each leaf before building a native pipeline. A [native retry](examples/workflows/audit.ts) can run the same leaf twice even after TypeScript loses the labels.
+
+```ts
+const charge = Effect.fail("declined").pipe(V.operation("charge", { atMost: 1 }))
+const native = charge.pipe(Effect.retry({ times: 1 }))
+
+// These are two separate executions of the simulated payment.
+const report = await Effect.runPromise(native.pipe(V.audit()))
+// report.outcome === "failure", report.counts.charge === 2
+
+const protectedPayment = native.pipe(V.enforce())
+// The second invocation is blocked. Handle the error with Effect.catchTag.
+const exit = await Effect.runPromiseExit(protectedPayment)
+```
+
+Both steps take a rule map and an optional `{ timeout, onReport }`. Each execution gets fresh counts shared by its child fibers. A report includes the workflow's `exit`, `outcome`, `counts` and `violations`. A missing label has zero calls and no entry in `counts`. Runtime rules can use dynamic limits and mention labels that never run, so check label spelling. Use a plain object with enumerable string keys, including a computed key for `["__proto__"]`.
+
+- `V.audit` returns the report. `V.enforce` preserves a valid result or raises a typed `VerificationError` with a `report`. Original defects and interruption propagate through enforcement.
+- Unconditional upper bounds, `never`, `before` and `exclusive` can block a call before the leaf runs. A blocked attempt appears in the violation's proposed count and stays out of `counts`. The guard uses the strictest label budget it has encountered. Pass an explicit rule to enforce a limit from the start.
+- Lower bounds, `implies` and outcome-specific rules are checked at completion. They cannot undo earlier effects. Runtime `on` also accepts `"defect"`, `"interrupted"`, `"timeout"` and `"blocked"`.
+- A [timeout](examples/workflows/timeout.ts) requests interruption and waits for cleanup. A cleanup defect takes precedence over the timeout. Interruption cannot force a synchronous infinite loop or uninterruptible work to stop. An external cancellation still interrupts the caller. Use `onReport` to receive the final report in that case.
+
+### Replacing the Effect context
+
+Use `Effect.provideContext` to add services. Use `V.setContext` for a complete replacement inside a guard. It keeps the active observers and preserves the static evidence of a tracked input.
+
+```ts
+import { Context } from "effect"
+
+const charge = payment.pipe(V.operation("charge"), V.setContext(Context.empty()))
+const guarded = Effect.all([charge, charge], { concurrency: "unbounded" }).pipe(
+  V.enforce({ charge: { atMost: 1 } }),
+)
+```
+
+The observer combines with Effect's supervisor and forwards the caller's tracing hooks. Scope finalizers use the guard active at close. An explicit override of those runtime services inside an open scope can stop children from inheriting the observer on their fiber. If a child then uses native `Effect.setContext` to discard the remaining services, a label inside it can escape the guard. `V.setContext` carries the observer through that replacement. You can also put the guard inside the replacement, before forking.
 
 ## Inspect inferred behavior
 
@@ -159,8 +223,6 @@ For the opening checkout, `Charge` has `min: 1`, `max: 1` and `before: "save"`. 
 
 Keep the inferred workflow type when passing it through a helper. A manual `Tracked` annotation can erase the order and counts. A finite tuple of literal labels still gives conservative upper bounds. If only the trace is widened, the verifier can still recover names from intact counts. If the counts are lost too, a name such as `string` can overlap any label and the bounds become unknown.
 
-With a generic mapper such as `const identity = <T>(value: T) => value`, use `read.pipe(V.map(identity))` to infer the input from the pipeline. In `V.map(identity)(read)`, TypeScript can infer `unknown` for the result before it sees `read`.
-
 Inferred facts change with the workflow. Declare a budget or a workflow rule for requirements that should break the build if violated.
 
 ## More examples
@@ -178,8 +240,10 @@ Run the property tests with `bun run vitest run test/*.property.test.ts`. The `@
 
 - [Checkout execution](test/checkout.property.test.ts) uses `it.effect.prop` to check 100 generated plans against the call order and final result of real Effect workflows. A separate test exhausts all nine saves.
 - [Transformations and cleanup](test/transformations.property.test.ts) checks 50 generated read and audit plans with cleanup inside and outside the retry.
-- [Compiler budgets](test/budgets.property.test.ts) uses `it.prop` to check 12 generated pairs of retry limits. They also check first-attempt success on a preselected branch and reject numeric enum limits and untyped JSON inputs. Separate tests cover zero retries, 65 and 256 calls, and a one-call charge budget with an untyped retry count. Each case runs the local TypeScript compiler on a temporary fixture to check the exact count on failure and reject a budget one call too small using both contracts and explicit assertions.
+- [Compiler budgets](test/budgets.property.test.ts) checks nested retries against independently calculated counts. Each generated fixture must compile at the exact limit and reject both a budget one call too small and arithmetic that exceeds the safe range.
 - [Generated workflow tests](test/composition.property.test.ts) vary handlers, operation reuse, retries and cleanup placement. Each shape runs every possible sequence of leaf outcomes (up to 4,096 runs). The tests compare bounds for all four operations and relationships for every ordered pair against the observed traces for success, failure and all completions.
+- [Shared decisions](test/decision.property.test.ts) and [parallel retries](test/parallel.property.test.ts) check branch choice, typed failures and invocation counts on generated plans.
+- [Runtime checks](test/audit.property.test.ts) compare reports and the point where enforcement blocks a call with an independent trace of a native Effect generator. They also vary the context captured by a finalizer and how it starts child fibers.
 
 On failure, copy the entire token after `Replay:` into the failing test's options as a string, e.g. `arbitrary: { replay: '<token>' }`. Rerun the test, then restore `runs` to resume generation.
 
@@ -187,25 +251,28 @@ On failure, copy the entire token after `Replay:` into the failing test's option
 
 - `operation(name)` counts each execution of that leaf once, including failures. Put the label directly on the Effect representing one operation. Reuse the same name for calls sharing a budget.
 - `map(value => result)` transforms a successful value without adding an operation.
+- `mapError` transforms a typed failure. `result` captures a success or typed failure in a successful `Result`. `orDie` turns a typed failure into a defect.
+- `provideService(key, implementation)` supplies one service while preserving the tracked operations.
+- `setContext(context)` replaces the services of a tracked or native Effect. The supplied context must satisfy all service requirements.
 - `tap(value => next)` runs a tracked Effect on success. It retains the original value if the tap succeeds and propagates its typed failure otherwise.
 - `ensuring(finalizer)` runs tracked cleanup after success or typed failure and preserves the original result. The finalizer must have error type `never`.
 - `andThen(next)` runs the second Effect only if the first succeeds. A typed failure can end the sequence early.
 - `flatMap(value => next)` builds a tracked step from the result. Return a conditional expression to choose between tracked branches. Each attempt can choose differently.
 - `catch(error => fallback)` recovers a typed failure. The original calls still count. A successful fallback counts as a successful workflow.
 - `matchEffect({ onSuccess, onFailure })` selects one tracked handler. Errors from the success handler propagate directly.
+- `decide`, `branch` and `endDecision` carry one choice across several tracked handlers.
+- `parallel` combines the counts of all siblings and considers both possible start orders for each pair of labels.
 - `retry({ times: n })` allows up to `n` additional attempts after typed failures. A final failure exhausts the attempts. A body with error type `never` cannot retry.
 - `Calls<typeof workflow>` exposes conservative upper bounds in the editor. When you select between workflows, the type can contain a union of bounds.
 
 ## Scope
 
-Verification covers one run up to the check. Place `V.verify` after all tracked retries. Use single literal names and integer literals from 0 to 256 for workflow rules.
+Verification covers one run up to the check. Place `V.verify` after all tracked retries. Repeating a checked workflow starts another run.
 
-The compiler supports **up to 256 invocations per operation name** in a modeled run. A two-step workflow with 255 retries can invoke each step 256 times, for 512 calls in total. Reusing a name shares its limit across all steps and retries. Unreachable steps consume no calls. Large or deeply nested types can still reach TypeScript’s own limits.
+**Counts.** Two nested retries of 999 can invoke a fallible operation a million times. The compiler accepts up to `9_007_199_254_740_991` invocations per label. This is the value of `Number.MAX_SAFE_INTEGER`. Use a literal in a static rule because TypeScript gives the constant itself the broad type `number`. The [type arithmetic](src/internal/arithmetic.ts) works one decimal digit at a time and rejects overflow. Unreachable steps consume no calls. Very complex types can still reach TypeScript's own compiler limits.
 
-The model admits all callback branches allowed by their return types. It cannot infer that separate predicates depend on the same data. [Group the dependent steps under one decision](#keep-one-decision-across-several-steps) when they must stay together.
+**Paths.** Static proofs cover success and typed failure. The model treats `never` as unreachable and considers every branch allowed by a callback's return type. Use [a shared decision](#keep-one-decision-across-several-steps) to express a correlation. Observing one execution can reveal defects, cancellation and timing behavior, but cannot prove termination or rule out problems on other runs.
 
-The model considers successful and typed-failure completions. It assumes the declared success and error types describe the possible outcomes and treats `never` as unreachable. It does not prove termination or cover defects, interruption or concurrency.
+**Evidence.** A tracked Effect can produce an `any` payload and retain its counts. A callback returning the entire workflow as `any` loses those counts and fails verification. Retry policies, budgets and static rules also require typed inputs. Validate external data and narrow it to a literal before using it in a static proof. A type assertion, a misleading annotation or calling `.pipe` on `any` can bypass the compiler.
 
-A tracked Effect can produce an `any` value. Its operation counts are still known. A callback returning the entire workflow as `any` loses those counts and fails verification. Retry counts, budgets and rules also require typed inputs. For example, `V.retry({ times: JSON.parse(text).retries })` fails to compile. Validate external data and narrow it to a supported literal before using it.
-
-The compiler trusts leaf labels. A leaf can hide other calls. Type casts, calling `.pipe` on `any`, assigning an untyped workflow to a misleading type, or dropping the metadata and labelling the result again can bypass a check. Ordinary Effect combinators can erase the metadata, so use the tracked combinators through verification. A count of `charge` invocations says nothing about payment settlement or repeated runs by a caller.
+**Observation.** `V.operation` wraps its leaf and checks the current fiber for observers when it runs. This changes the Effect's object identity. Only `audit` and `enforce` allocate counters. They see labeled invocations in the active Effect context. Unlabeled work, a separate runtime and detached work after the report are outside that scope. A charge attempt alone cannot establish whether a payment settled.

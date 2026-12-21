@@ -56,12 +56,15 @@ batch.pipe(V.verify({
 }))
 expectTypeOf<V.Calls<typeof batch>>().toEqualTypeOf<{ charge: 256; save: 256 }>()
 expectTypeOf<V.Infer<typeof batch>["operations"]["save"]["max"]>().toEqualTypeOf<256>()
-// @ts-expect-error A 257th charge is possible even without a declared budget.
-batch.pipe(V.andThen(charge))
-// @ts-expect-error A retry of the entire batch can exceed both limits.
-batch.pipe(V.retry({ times: 255 }))
-// @ts-expect-error A single fallible operation can exhaust all 257 attempts.
-charge.pipe(V.retry({ times: 256 }))
+batch.pipe(V.andThen(charge), V.assertAtMost("charge", 257))
+const nestedBatch = batch.pipe(V.retry({ times: 255 }))
+nestedBatch.pipe(V.verify({
+  charge: { exactly: 65_536, on: "failure", before: "save" },
+  save: { atMost: 65_536 },
+}))
+// @ts-expect-error The last failure can use every attempt.
+nestedBatch.pipe(V.assertAtMost("charge", 65_535))
+charge.pipe(V.retry({ times: 256 }), V.assertExactly("charge", 257, { on: "failure" }))
 
 // An unreachable step consumes no capacity, even if it has the same name.
 Effect.fail("declined").pipe(
@@ -141,9 +144,9 @@ function widenLabels<P extends { success: Record<string, 1[]>; failure: Record<s
 const wideCharge = widenLabels(charge)
 wideCharge.pipe(V.retry({ times: 255 }), V.assertAtMost("charge", 256))
 // @ts-expect-error The preserved counts still include charge, even though the labels are widened.
-wideCharge.pipe(V.retry({ times: 256 }))
+wideCharge.pipe(V.retry({ times: 256 }), V.assertAtMost("charge", 256))
 // @ts-expect-error A 257th charge is possible after a full set of attempts.
-wideCharge.pipe(V.retry({ times: 255 }), V.andThen(charge))
+wideCharge.pipe(V.retry({ times: 255 }), V.andThen(charge), V.assertAtMost("charge", 256))
 expectTypeOf<V.Calls<typeof wideCharge>>().toEqualTypeOf<{ charge: 1 }>()
 // @ts-expect-error A widened label list cannot make a misspelling a known operation.
 wideCharge.pipe(V.verify({ chagre: { never: true } }))

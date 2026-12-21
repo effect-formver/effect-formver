@@ -15,11 +15,13 @@ for (const offline of [true, false]) {
   // @ts-expect-error The callback types allow a mix of cache and network.
   separate.pipe(V.verify({ cache: { exclusive: "network" } }))
 
-  // Choose the whole sequence once. Both pages now use the selected source.
+  // Each callback uses the same choice, even if the original input changes.
+  const page = (n: number) => V.branch({ onTrue: () => cache(n), onFalse: () => network(n) })
   const pages = mode.pipe(
-    V.flatMap(isOffline => isOffline
-      ? cache(1).pipe(V.andThen(cache(2)))
-      : network(1).pipe(V.andThen(network(2)))),
+    V.decide(isOffline => isOffline),
+    page(1),
+    page(2),
+    V.endDecision,
     V.verify({ cache: { exclusive: "network" } }),
   )
   console.log(await Effect.runPromise(pages.effect))

@@ -63,8 +63,10 @@ declare const dynamic: number
 declare const ambiguous: 1 | 2
 // @ts-expect-error A single leaf already consumes one call.
 V.operation("charge", { atMost: 0 })
-// @ts-expect-error Budgets are bounded by the per-operation limit.
-V.operation("charge", { atMost: 257 })
+const bulkCharge = V.operation("charge", { atMost: 257 })
+payment.pipe(bulkCharge, V.retry({ times: 256 }))
+// @ts-expect-error The shared budget still rejects an extra attempt.
+payment.pipe(bulkCharge, V.retry({ times: 257 }))
 // @ts-expect-error A runtime number is not a static contract.
 V.operation("charge", { atMost: dynamic })
 // @ts-expect-error A union is not a single declared limit.

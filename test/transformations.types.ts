@@ -55,3 +55,19 @@ const identity = <T>(value: T) => value
 const unchanged = charge.pipe(V.map(identity))
 expectTypeOf<Effect.Success<typeof unchanged>>().toEqualTypeOf<{ id: number }>()
 unchanged.pipe(V.assertExactly("charge", 1))
+
+const preserved = V.map(identity)(charge)
+expectTypeOf<Effect.Success<typeof preserved>>().toEqualTypeOf<{ id: number }>()
+const wrap = <T>(value: T) => ({ wrapped: value })
+const wrapped = V.map(charge, wrap)
+expectTypeOf<Effect.Success<typeof wrapped>>().toEqualTypeOf<{ wrapped: { id: number } }>()
+wrapped.pipe(V.assertExactly("charge", 1))
+// @ts-expect-error Data-first mapping does not erase the budget.
+wrapped.pipe(V.retry({ times: 1 }))
+// @ts-expect-error A typed parameter must match the upstream input.
+V.map(charge, (n: number) => n * 2)
+const mappedFailure = V.map((): never => { throw new Error("defect") })(charge)
+expectTypeOf<Effect.Success<typeof mappedFailure>>().toBeNever()
+declare const unsafeMap: (x: unknown) => any
+const opaque = V.map(unsafeMap)(charge)
+expectTypeOf<Effect.Success<typeof opaque>>().toBeAny()
