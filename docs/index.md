@@ -6,7 +6,11 @@ description: Compare V.verify and V.operation on the same Effect checkout. Move 
 import Checkout from './.vitepress/components/Checkout.vue'
 </script>
 
-# Two ways to verify
+# Two ways to verify at compile time
+
+::: warning
+effect-formver is experimental and under active development. Its API and verification behavior may change. **Do not use it in production.**
+:::
 
 **effect-formver** checks Effect workflows at compile time. Use `V.verify` for one workflow or `V.operation` for a reusable call limit.
 
@@ -47,6 +51,16 @@ Paste this setup before either example. The first save fails and the next succee
 - **Every workflow using this charge step** — [use `V.operation`](./operation) with `atMost`. The compiler checks each tracked composition as you build it. Run the Effect directly.
 - **Both** — [combine the checks](./checkout) to cap charges everywhere and require a receipt only on successful checkouts.
 
-## Try it locally
+## What about a native retry?
+
+Native `Effect.retry` can erase the information TypeScript needs. Label the payment **before** the retry and [observe or guard the whole run](./runtime). With a one-charge budget, `V.audit()` reports both attempts and the violation. `V.enforce()` blocks the second attempt before the payment starts again.
+
+For more complex tracked workflows, see how to [release resources after retries](./composition) or [share a decision and run independent steps in parallel](./control-flow).
+
+## Try it yourself
+
+[Build a safe checkout in three steps](./lesson). Choose where to put the budget, what to retry, and which outcomes require a receipt.
 
 [Run the examples](./quickstart) with Bun and TypeScript 7. The comparison above shows four prewritten cases checked during the docs build. Changing the controls selects an example without running a compiler or making a payment in your browser.
+
+Coding agents can use the [site index](/llms.txt) to find documentation. The installed package includes a usage guide at `node_modules/effect-formver/AGENTS.md`.

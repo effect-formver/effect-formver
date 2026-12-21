@@ -10,7 +10,7 @@ This checkout saves a receipt after charging a customer. The first save fails, s
 
 <<< ../examples/workflows/compare.ts#verify{4,7}
 
-`V.operation("charge")` gives the payment a name without a limit. The final check limits that name to one invocation across all modeled outcomes of this checkout. `V.verify` returns a checked value. Run its `.effect` or pipe it into another `V.verify`.
+`V.operation("charge")` gives the payment a name without a limit. The final check limits that name to one invocation across all modeled outcomes of this checkout. `V.verify` returns a checked value. Run its `.effect` or pipe it into another `V.verify`. To count actual calls in one execution, [audit the Effect](./runtime).
 
 ## Move the retry
 

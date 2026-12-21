@@ -7,8 +7,11 @@
   "imports": {
     "#formver/*": "./src/*.ts"
   },
+  "files": ["src", "examples"],
   "packageManager": "bun@1.4.5",
   "scripts": {
+    "build": "bun --bun vite build && tsc -p tsconfig.build.json",
+    "pack:library": "bun run build && cd dist && bun pm pack",
     "docs:dev": "vitepress dev docs",
     "docs:build": "bun run typecheck && vitepress build docs",
     "docs:preview": "vitepress preview docs",
@@ -21,8 +24,10 @@
   },
   "devDependencies": {
     "@effect/vitest": "4.2.1",
+    "@types/bun": "1.4.5",
     "@types/node": "26",
     "typescript": "^7.0.2",
+    "vite": "^8.4.4",
     "vitepress": "2.0.0-alpha.21",
     "vitest": "5.1.2",
     "vue": "^3.5.48"

@@ -24,8 +24,8 @@ The example below gives the receipt three attempts while keeping the payment out
 
 <<< ../examples/workflows/contracts.ts
 
-A budget accepts only `atMost` with a single integer literal from 1 through 64. Use [workflow rules](./verify) to forbid an operation, require a minimum count, select an outcome or check ordering.
+A budget accepts only `atMost` with a positive [safe integer literal](./reference#counts). Failed attempts count. A string enum member and its underlying string share the same budget. Use [workflow rules](./verify) to forbid an operation, require a minimum count, select an outcome or check ordering.
 
 ::: warning Keep the tracked steps
-Native `Effect.retry` can drop the tracking information. Use `V.retry` and the other [tracked combinators](./reference#tracked-combinators) for the part of the workflow you want to verify.
+Native `Effect.retry` can drop static tracking. Use `V.retry` and the other [tracked combinators](./reference#tracked-combinators) for a compile-time check. For a native pipeline, label the leaf first and put [`V.enforce()`](./runtime) around the entire retry to guard the budget at runtime.
 :::

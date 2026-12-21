@@ -1,0 +1,23 @@
+# effect-formver
+
+> Verify Effect 4 workflows with TypeScript 7+. Use V.operation for reusable budgets and V.verify for workflow rules. Use V.audit to observe a run or V.enforce to guard it.
+
+## Get started
+
+- [Two ways to verify at compile time](https://effect-formver.github.io/effect-formver/) compares both APIs on the same checkout.
+- [Interactive lesson](https://effect-formver.github.io/effect-formver/lesson.html) covers retries, call limits and successful outcomes.
+- [Run the examples](https://effect-formver.github.io/effect-formver/quickstart.html) explains local setup and compiler diagnostics.
+
+## Guides
+
+- [Workflow rules with V.verify](https://effect-formver.github.io/effect-formver/verify.html)
+- [Call budgets with V.operation](https://effect-formver.github.io/effect-formver/operation.html)
+- [Combine both checks](https://effect-formver.github.io/effect-formver/checkout.html)
+- [Transform values and clean up](https://effect-formver.github.io/effect-formver/composition.html)
+- [Shared decisions and parallel work](https://effect-formver.github.io/effect-formver/control-flow.html)
+- [Audit or enforce one execution](https://effect-formver.github.io/effect-formver/runtime.html) covers native retries, reports, timeouts and context replacement.
+
+## Reference
+
+- [Rules and tracked combinators](https://effect-formver.github.io/effect-formver/reference.html)
+- [Inferred types and verification limits](https://effect-formver.github.io/effect-formver/inference.html)

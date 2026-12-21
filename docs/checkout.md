@@ -30,6 +30,6 @@ bun examples/workflows/checkout.ts --decline
 
 ## Change the requirement
 
-Try removing `on: "success"` in [checkout.ts](https://github.com/felixfong227/effect-formver/blob/main/examples/workflows/checkout.ts) and run `bun run typecheck`. The rule now demands a save on every completion, including a decline. The compiler can see a path with zero saves.
+Try removing `on: "success"` in [checkout.ts](https://github.com/effect-formver/effect-formver/blob/main/examples/workflows/checkout.ts) and run `bun run typecheck`. The rule now demands a save on every completion, including a decline. The compiler can see a path with zero saves.
 
 If you need to inspect the counts before deciding on a rule, [look at the inferred types](./inference).
