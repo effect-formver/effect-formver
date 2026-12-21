@@ -1,16 +1,32 @@
-import { spawnSync } from "node:child_process"
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { resolve } from "node:path"
+/// <reference types="bun" />
+
 import { expect } from "@effect/vitest"
+
+function run(cmd: string[], cwd: string) {
+  const result = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "pipe" })
+  const output = `${result.stdout.toString()}${result.stderr.toString()}`
+  expect(result.exitCode, `${cmd.join(" ")}\n${output}`).toBe(0)
+  return result.stdout.toString()
+}
+
+function writeFile(path: string, content: string) {
+  const sink = Bun.file(path).writer()
+  const written = sink.write(content)
+  const ended = sink.end()
+  if (written instanceof Promise || ended instanceof Promise) {
+    throw new Error(`Unexpected async write when writing ${path}`)
+  }
+}
 
 // Literal counts must reach TypeScript before erasure. Fixtures are typechecked
 // in an isolated project under the package root and never executed.
 export function checkTypes(source: string, options: { consumer?: string } = {}) {
-  const root = resolve(import.meta.dirname, "..")
-  const dir = mkdtempSync(resolve(root, ".formver-"))
+  const root = Bun.fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "")
+  const dir = run(["mktemp", "-d", `${root}/.formver-XXXXXX`], root).trim()
   const external = options.consumer !== undefined
   function compile(file: string, code: string, emit = false) {
-    writeFileSync(`${dir}/tsconfig.json`, JSON.stringify({
+    const config = `${dir}/tsconfig.${file}.json`
+    writeFile(config, JSON.stringify({
       extends: "../tsconfig.json",
       compilerOptions: {
         skipLibCheck: !external,
@@ -19,27 +35,24 @@ export function checkTypes(source: string, options: { consumer?: string } = {}) 
       },
       include: [file],
     }))
-    writeFileSync(`${dir}/${file}`, code)
-    const result = spawnSync(process.execPath, [
-      "node_modules/typescript/bin/tsc", "--project", dir, "--pretty", "false",
-    ], { cwd: root, encoding: "utf8" })
-    if (result.error) throw result.error
-    expect(result.status, result.stdout + result.stderr).toBe(0)
+    writeFile(`${dir}/${file}`, code)
+    run(["bun", "node_modules/typescript/bin/tsc", "--project", config, "--pretty", "false"], root)
   }
   try {
     if (external) {
       // A self-reference can hide accidental dependencies on private source
       // files in emitted declarations. Import a copy as an installed package.
-      writeFileSync(`${dir}/package.json`, JSON.stringify({ type: "module" }))
+      writeFile(`${dir}/package.json`, JSON.stringify({ type: "module" }))
       const lib = `${dir}/node_modules/effect-formver`
-      cpSync(`${root}/src`, `${lib}/src`, { recursive: true })
-      cpSync(`${root}/package.json`, `${lib}/package.json`)
+      run(["mkdir", "-p", lib], root)
+      run(["cp", "-R", `${root}/src`, `${lib}/src`], root)
+      run(["cp", `${root}/package.json`, `${lib}/package.json`], root)
     }
     compile("case.ts", source, external)
     if (options.consumer !== undefined) {
       compile("consumer.ts", `import * as Lib from "./out/case.js"\n${options.consumer}`)
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    Bun.spawnSync(["rm", "-rf", dir])
   }
 }

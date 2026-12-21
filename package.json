@@ -18,7 +18,7 @@
     "docs:preview": "vitepress preview docs",
     "lint": "effect-tsgo oxlint --deny-warnings",
     "lint:fix": "effect-tsgo oxlint --fix",
-    "test": "bun ./node_modules/vitest/vitest.mjs run && bun run typecheck",
+    "test": "bun --bun vitest run && bun run typecheck",
     "typecheck": "tsc --noEmit",
     "example": "bun examples/workflows/checkout.ts"
   },

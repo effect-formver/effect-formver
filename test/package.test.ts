@@ -9,6 +9,19 @@ function run(cmd: string[], cwd: string) {
   return result.stdout.toString()
 }
 
+function findNode() {
+  for (const dir of (Bun.env.PATH ?? "").split(":")) {
+    const bin = dir ? Bun.which("node", { PATH: dir }) : null
+    if (!bin) continue
+    const probe = Bun.spawnSync([bin, "-e", "process.stdout.write(String('Bun' in globalThis))"], {
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    if (probe.exitCode === 0 && probe.stdout.toString() === "false") return bin
+  }
+  throw new Error("Could not find a real Node.js binary on PATH")
+}
+
 async function readDependencies(path: string): Promise<Record<string, string>> {
   const manifest: unknown = await Bun.file(path).json()
   if (typeof manifest !== "object" || manifest === null || !("dependencies" in manifest)) {
@@ -96,7 +109,7 @@ it("packed library builds cleanly and works in an isolated NodeNext project", as
       result: "saved",
       bun: true,
     })
-    expect(JSON.parse(run(["node", `${consumerDir}/check.ts`], consumerDir))).toEqual({
+    expect(JSON.parse(run([findNode(), `${consumerDir}/check.ts`], consumerDir))).toEqual({
       result: "saved",
       bun: false,
     })
