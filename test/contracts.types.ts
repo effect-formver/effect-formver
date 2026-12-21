@@ -63,8 +63,10 @@ declare const dynamic: number
 declare const ambiguous: 1 | 2
 // @ts-expect-error A single leaf already consumes one call.
 V.operation("charge", { atMost: 0 })
-// @ts-expect-error Budgets are bounded by the 64-call model.
-V.operation("charge", { atMost: 65 })
+const bulkCharge = V.operation("charge", { atMost: 257 })
+payment.pipe(bulkCharge, V.retry({ times: 256 }))
+// @ts-expect-error The shared budget still rejects an extra attempt.
+payment.pipe(bulkCharge, V.retry({ times: 257 }))
 // @ts-expect-error A runtime number is not a static contract.
 V.operation("charge", { atMost: dynamic })
 // @ts-expect-error A union is not a single declared limit.
@@ -78,3 +80,10 @@ function widen<P extends { success: Record<string, 1[]>; failure: Record<string,
 }
 // @ts-expect-error The contract could still refer to charge.
 widen(paid).pipe(V.retry({ times: 1 }))
+
+// A wrapper may preserve the label while widening the limit.
+const uncertain: V.Tracked<number, "declined", "gateway", ["charge"],
+  { success: { charge: [1] }; failure: { charge: [1] } }, { name: "charge"; atMost: 1 | 2 }
+> = paid
+// @ts-expect-error The original one-call contract still applies.
+uncertain.pipe(V.retry({ times: 1 }))

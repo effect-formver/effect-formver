@@ -5,50 +5,84 @@ import { checkTypes } from "./check-types"
 
 const Shape = Schema.Struct({
   recover: Schema.Boolean,
+  tap: Schema.Boolean,
   repeatSave: Schema.Boolean,
-  retry: Schema.Boolean,
-  success: Schema.Boolean,
+  perAttempt: Schema.Boolean,
+  retries: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })),
 })
+
+const labels = ["charge", "save", "notify", "release"]
+
+// Compute facts from actual executions, independently of the type-level model.
+function assertions(traces: string[][], on: "success" | "failure" | "all") {
+  const tests: string[] = []
+  for (const name of labels) {
+    const check = (holds: boolean, rule: string, value: string | number) => {
+      if (!holds) tests.push("// @ts-expect-error observed a counterexample")
+      tests.push(`workflow.pipe(V.verify({ ${name}: { ${rule}: ${JSON.stringify(value)}, on: "${on}" } }))`)
+    }
+    const counts = traces.map(path => path.filter(label => label === name).length)
+    const min = Math.min(...counts)
+    const max = Math.max(...counts)
+    check(true, "atMost", max)
+    if (max) check(false, "atMost", max - 1)
+    check(true, "atLeast", min)
+    check(false, "atLeast", min + 1)
+    const facts = `V.Infer<typeof workflow, "${on}">["operations"]["${name}"]`
+    tests.push(`expectTypeOf<${facts}["min"]>().toEqualTypeOf<${min}>()`)
+    tests.push(`expectTypeOf<${facts}["max"]>().toEqualTypeOf<${max}>()`)
+    for (const other of labels) {
+      if (other === name) continue
+      const bothPossible = max > 0 && traces.some(path => path.includes(other))
+      const relations = {
+        before: traces.every(path => !path.includes(other) ||
+          (path.includes(name) && path.indexOf(name) < path.indexOf(other))),
+        implies: traces.every(path => !path.includes(name) || path.includes(other)),
+        exclusive: traces.every(path => !path.includes(name) || !path.includes(other)),
+      }
+      for (const [relation, holds] of Object.entries(relations)) {
+        check(holds, relation, other)
+        // Inference omits vacuous relations, even if an explicit check holds.
+        tests.push(`expectTypeOf<"${other}" extends ${facts}["${relation}"] ? true : false>().toEqualTypeOf<${bothPossible && holds}>()`)
+      }
+    }
+  }
+  return tests.join("\n")
+}
 
 it.effect.prop("compiler rules agree with executions of generated workflows", { shape: Shape }, ({ shape }) =>
   Effect.gen(function* () {
-    const { recover, repeatSave, retry, success } = shape
-    const on = success ? "success" : "failure"
-    const traces: string[][] = []
-    // At most three invocations per attempt. Enumerate every possible tape
-    // of typed leaf outcomes, including a different branch on the second try.
-    for (let tape = 0; tape < 2 ** (retry ? 6 : 3); tape++) {
+    const { recover, tap, repeatSave, retries, perAttempt } = shape
+    const traces: Record<"success" | "failure", string[][]> = { success: [], failure: [] }
+    // Enumerate all tapes of up to three fallible calls per attempt. Cleanup
+    // always succeeds, so it does not consume a bit of the tape.
+    for (let tape = 0; tape < 2 ** (3 * (retries + 1)); tape++) {
       const calls: string[] = []
+      let bit = 0
       const leaf = (name: string) => Effect.suspend(() => {
         calls.push(name)
-        return tape & (1 << (calls.length - 1)) ? Effect.succeed(name) : Effect.fail(name)
+        return tape & (1 << bit++) ? Effect.succeed(name) : Effect.fail(name)
       })
       const save = leaf("save").pipe(V.operation("save"))
       const notify = leaf("notify").pipe(V.operation("notify"))
+      const release = Effect.sync(() => calls.push("release")).pipe(V.operation("release"))
       const start = leaf("charge").pipe(V.operation("charge"), V.matchEffect({
         onSuccess: () => save,
         onFailure: () => notify,
       }))
       const last = repeatSave ? save : notify
-      const body = recover ? start.pipe(V.catch(() => last)) : start.pipe(V.flatMap(() => last))
-      const result = yield* Effect.match(retry ? body.pipe(V.retry({ times: 1 })) : body, {
-        onSuccess: () => "success",
-        onFailure: () => "failure",
+      const body = recover ? start.pipe(V.catch(() => last))
+        : tap ? start.pipe(V.tap(() => last)) : start.pipe(V.flatMap(() => last))
+      const run = perAttempt
+        ? Effect.retry(body.pipe(V.ensuring(release)), { times: retries })
+        : Effect.ensuring(Effect.retry(body, { times: retries }), release)
+      const result = yield* Effect.match(run, {
+        onSuccess: () => "success" as const,
+        onFailure: () => "failure" as const,
       })
-      if (result === on) traces.push(calls)
+      traces[result].push(calls)
     }
 
-    // Specialize the same shape to literals for TypeScript. The oracle reads
-    // observed invocations only, without consulting the verifier's metadata.
-    const check = (holds: boolean, rule: string, value: string | number) =>
-      (holds ? "" : "// @ts-expect-error observed a counterexample\n") +
-      `workflow.pipe(V.verify({ save: { ${rule}: ${JSON.stringify(value)}, on: "${on}" } }))`
-    const saves = traces.map(path => path.filter(name => name === "save").length)
-    const max = Math.max(...saves)
-    const ordered = traces.every(path => !path.includes("notify") ||
-      (path.includes("save") && path.indexOf("save") < path.indexOf("notify")))
-    const implies = traces.every(path => !path.includes("save") || path.includes("notify"))
-    const exclusive = traces.every(path => !path.includes("save") || !path.includes("notify"))
     checkTypes(`
       import { Effect } from "effect"
       import { expectTypeOf } from "vitest"
@@ -56,22 +90,17 @@ it.effect.prop("compiler rules agree with executions of generated workflows", { 
       declare const leaf: Effect.Effect<string, string>
       const save = leaf.pipe(V.operation("save"))
       const notify = leaf.pipe(V.operation("notify"))
+      const release = Effect.succeed(1).pipe(V.operation("release"))
       const workflow = leaf.pipe(
         V.operation("charge"),
         V.matchEffect({ onSuccess: () => save, onFailure: () => notify }),
-        V.${recover ? "catch" : "flatMap"}(() => ${repeatSave ? "save" : "notify"}),
-        V.retry({ times: ${retry ? 1 : 0} }),
+        V.${recover ? "catch" : tap ? "tap" : "flatMap"}(() => ${repeatSave ? "save" : "notify"}),
+        ${perAttempt ? "V.ensuring(release)," : ""}
+        V.retry({ times: ${retries} }),
+        ${perAttempt ? "" : "V.ensuring(release),"}
       )
-      type Save = V.Infer<typeof workflow, "${on}">["operations"]["save"]
-      expectTypeOf<Save["min"]>().toEqualTypeOf<${Math.min(...saves)}>()
-      expectTypeOf<Save["max"]>().toEqualTypeOf<${max}>()
-      expectTypeOf<"notify" extends Save["before"] ? true : false>().toEqualTypeOf<${ordered}>()
-      expectTypeOf<"notify" extends Save["implies"] ? true : false>().toEqualTypeOf<${implies}>()
-      expectTypeOf<"notify" extends Save["exclusive"] ? true : false>().toEqualTypeOf<${exclusive}>()
-      ${check(true, "atMost", max)}
-      ${max ? check(false, "atMost", max - 1) : ""}
-      ${check(ordered, "before", "notify")}
-      ${check(implies, "implies", "notify")}
-      ${check(exclusive, "exclusive", "notify")}
+      ${assertions(traces.success, "success")}
+      ${assertions(traces.failure, "failure")}
+      ${assertions([...traces.success, ...traces.failure], "all")}
     `)
   }), { timeout: 30_000, arbitrary: { runs: 12 } })
