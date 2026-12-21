@@ -6,12 +6,13 @@ import pkg from "./package.json" with { type: "json" }
 const manifest = {
   name: pkg.name,
   version: pkg.version,
+  license: pkg.license,
   private: pkg.private,
   type: pkg.type,
   exports: { types: "./types/index.d.ts", default: "./index.js" },
   // Vite resolves internal imports in JS. The emitted declarations keep them.
   imports: { "#formver/*": { types: "./types/*.d.ts" } },
-  files: [...pkg.files, "index.js", "types", "AGENTS.md"],
+  files: [...pkg.files, "index.js", "types", "AGENTS.md", "LICENSE"],
   dependencies: pkg.dependencies,
 }
 
@@ -32,6 +33,7 @@ export default defineConfig({
       emit("package.json", JSON.stringify(manifest, null, 2) + "\n")
       emit("AGENTS.md", await Bun.file("package/consumer-guide.md").bytes())
       emit("README.md", await Bun.file("README.md").bytes())
+      emit("LICENSE", await Bun.file("LICENSE").bytes())
       for (const dir of pkg.files) {
         const sources = new Bun.Glob(`${dir}/**/*.ts`)
         for await (const file of sources.scan(".")) {
