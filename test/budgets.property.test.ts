@@ -8,7 +8,7 @@ function checkBudget(inner: number, outer: number) {
   const tooMany = BigInt(Number.MAX_SAFE_INTEGER) / BigInt(maximum)
   checkTypes(`
     import { Effect } from "effect"
-    import * as V from "effect-formver"
+    import * as V from "@effect-formver/effect-formver"
 
     declare const request: Effect.Effect<string, "timeout">
     const workflow = request.pipe(
@@ -82,7 +82,7 @@ it("nested retries preserve all digits near the safe integer limit", () => check
 it("a JSON retry count cannot certify a one-call charge budget", () => {
   checkTypes(`
     import { Effect } from "effect"
-    import * as V from "effect-formver"
+    import * as V from "@effect-formver/effect-formver"
 
     const config = JSON.parse('{"retries":1}')
     declare const payment: Effect.Effect<number, "declined">

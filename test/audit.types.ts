@@ -1,6 +1,6 @@
 import { Cause, Effect } from "effect"
 import { expectTypeOf } from "vitest"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 declare const raw: any
 declare const source: Effect.Effect<number, "offline", "network">

@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 declare const untyped: any
 declare const payment: Effect.Effect<any, "declined">

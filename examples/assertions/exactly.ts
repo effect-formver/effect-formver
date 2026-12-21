@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 // A final typed failure means every attempt ran. Success can happen sooner.
 let attempts = 0

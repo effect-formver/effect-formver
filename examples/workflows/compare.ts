@@ -1,6 +1,6 @@
 // #region setup
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 const payment = Effect.succeed("paid")
 let attempts = 0

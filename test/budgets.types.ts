@@ -1,6 +1,6 @@
 import { Effect, pipe } from "effect"
 import { expectTypeOf } from "vitest"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 declare const payment: Effect.Effect<number, "Declined", { readonly gateway: true }>
 const charge = pipe(payment, V.operation("charge"))

@@ -20,7 +20,7 @@ The reads above always succeed. If a read can fail, put the retry inside `V.flat
 
 ```ts
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 declare const offlineMode: Effect.Effect<boolean>
 declare const readCache: Effect.Effect<string, "CacheMiss">

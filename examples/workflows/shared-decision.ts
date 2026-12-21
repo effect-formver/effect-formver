@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 const cache = (page: number) => Effect.succeed(`cached page ${page}`).pipe(V.operation("cache"))
 const network = (page: number) => Effect.succeed(`downloaded page ${page}`).pipe(V.operation("network"))

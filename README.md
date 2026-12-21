@@ -5,6 +5,7 @@
 </p>
 
 <p align="center">
+  <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#try-it-locally">Try it locally</a> ·
   <a href="examples/workflows">Examples</a> ·
@@ -21,13 +22,27 @@ A payment succeeds, but saving the receipt fails. Retrying the whole checkout co
 
 With **effect-formver**, you can catch that mistake before running the code. Give each operation a name and declare how often it can run or which steps must come first. TypeScript checks those rules across successful runs and typed failures.
 
+## Install
+
+`@effect-formver/effect-formver` requires Effect 4 and TypeScript 7+. Install the alpha pre-release with Bun:
+
+```sh
+bun add @effect-formver/effect-formver@alpha effect
+```
+
+Or with npm:
+
+```sh
+npm install @effect-formver/effect-formver@alpha effect
+```
+
 ## Quick start
 
 This checkout allows at most one charge per run. Every receipt save must come after a charge.
 
 ```ts
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 const charge = Effect.succeed("paid").pipe(
   V.operation("charge", { atMost: 1 }),
@@ -67,7 +82,7 @@ Keep using tracked steps such as `V.retry` until `V.verify`. If you need native 
 
 ## Try it locally
 
-The package is currently private. Run these commands from a clone of the repository with Bun. The lockfile includes Effect 4 and TypeScript 7.
+To run the examples or local documentation from a clone of the repository, use Bun. The lockfile includes Effect 4 and TypeScript 7.
 
 ```sh
 bun install --frozen-lockfile

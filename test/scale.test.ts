@@ -4,7 +4,7 @@ import { checkTypes } from "./check-types"
 it("many correlated branches keep their counts and order without enumerating all label sequences", () => {
   checkTypes(`
     import { Effect } from "effect"
-    import * as V from "effect-formver"
+    import * as V from "@effect-formver/effect-formver"
     declare const leaf: Effect.Effect<number, "error">
     const left = leaf.pipe(V.operation("left"))
     const right = leaf.pipe(V.operation("right"))
@@ -24,7 +24,7 @@ it("many correlated branches keep their counts and order without enumerating all
 it("52 nested binary retries fit but the 53rd would exceed safe integer precision", () => {
   checkTypes(`
     import { Effect } from "effect"
-    import * as V from "effect-formver"
+    import * as V from "@effect-formver/effect-formver"
     declare const leaf: Effect.Effect<number, "error">
     const read = leaf.pipe(V.operation("read"))
     const retry = V.retry({ times: 1 })
@@ -42,7 +42,7 @@ it("a wide parallel group preserves counts and happens before its continuation",
   const size = 129
   checkTypes(`
     import { Effect } from "effect"
-    import * as V from "effect-formver"
+    import * as V from "@effect-formver/effect-formver"
     declare const leaf: Effect.Effect<number, "error">
     const read = leaf.pipe(V.operation("read"))
     const save = leaf.pipe(V.operation("save"))

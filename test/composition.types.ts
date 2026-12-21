@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { expectTypeOf } from "vitest"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 declare const state: Effect.Effect<boolean, never, "config">
 const check = state.pipe(V.operation("check"))

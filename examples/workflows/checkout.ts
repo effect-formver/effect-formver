@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 // This limit travels with charge through every tracked composition.
 const charge = V.operation("charge", { atMost: 1 })

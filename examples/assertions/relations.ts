@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 // Save and notify are alternative handlers for the result of a charge.
 for (const approved of [true, false]) {

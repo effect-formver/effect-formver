@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 const charge = Effect.succeed("paid").pipe(V.operation("charge"))
 let attempts = 0

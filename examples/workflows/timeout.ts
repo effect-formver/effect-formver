@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 const release = Effect.void.pipe(V.operation("release"))
 const wait = Effect.never.pipe(V.operation("wait"), V.ensuring(release))

@@ -1,6 +1,6 @@
 // #region solution
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 // #region setup
 const payment = Effect.suspend(() =>

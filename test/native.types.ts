@@ -1,6 +1,6 @@
 import { Context, Effect, Result } from "effect"
 import { expectTypeOf } from "vitest"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 class Repo extends Context.Service<Repo, { value: number }>()("test/Repo") {}
 declare const read: Effect.Effect<number, "missing", Repo | "other">

@@ -6,9 +6,13 @@ import pkg from "./package.json" with { type: "json" }
 const manifest = {
   name: pkg.name,
   version: pkg.version,
+  description: pkg.description,
   license: pkg.license,
-  private: pkg.private,
   type: pkg.type,
+  repository: pkg.repository,
+  homepage: pkg.homepage,
+  bugs: pkg.bugs,
+  publishConfig: pkg.publishConfig,
   exports: { types: "./types/index.d.ts", default: "./index.js" },
   // Vite resolves internal imports in JS. The emitted declarations keep them.
   imports: { "#formver/*": { types: "./types/*.d.ts" } },

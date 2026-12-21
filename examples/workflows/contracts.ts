@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 // Reuse these labels in any tracked workflow. The limit applies per run.
 export const charge = V.operation("charge", { atMost: 1 })

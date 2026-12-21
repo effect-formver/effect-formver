@@ -8,7 +8,7 @@ Suppose a read returns a row. Extract its ID with `V.map`, then log the ID with 
 
 ```ts
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 declare const read: Effect.Effect<{ id: number }, "Offline">
 declare const log: (id: number) => Effect.Effect<void, "LogFailed">

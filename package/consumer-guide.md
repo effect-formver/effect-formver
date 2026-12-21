@@ -2,7 +2,7 @@
 
 > Consumer documentation for applications using effect-formver with Effect 4. TypeScript 7+ checks modeled paths. Runtime guards observe one execution.
 
-Use the installed package's types as the authority for its version. Import `* as V` from `"effect-formver"` and `{ Effect }` from `"effect"`. Use strict TypeScript settings and run the application's typecheck. Executing the workflow alone does not check the rules.
+Use the installed package's types as the authority for its version. Import `* as V` from `"@effect-formver/effect-formver"` and `{ Effect }` from `"effect"`. Use strict TypeScript settings and run the application's typecheck. Executing the workflow alone does not check the rules.
 
 ### Choose the scope
 
@@ -15,7 +15,7 @@ Use the installed package's types as the authority for its version. Import `* as
 
 ```ts
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 declare const payment: Effect.Effect<string, "declined">
 declare const receipt: Effect.Effect<void, "offline">
