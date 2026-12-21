@@ -1,0 +1,35 @@
+:root {
+  --vp-c-brand-1: #006b5c;
+  --vp-c-brand-2: #00816b;
+  --vp-c-brand-3: #067463;
+  --vp-c-brand-soft: #0aaf8317;
+  --vp-c-bg-alt: #f6f8f9;
+  --vp-c-text-1: #182630;
+  --vp-c-text-2: #50616c;
+  --vp-nav-logo-height: 1.8rem;
+  --vp-code-line-highlight-color: var(--vp-c-brand-soft);
+}
+
+.dark {
+  --vp-c-brand-1: #72e3bf;
+  --vp-c-brand-2: #50cfaa;
+  --vp-c-brand-3: #248975;
+  --vp-c-bg-alt: #12191e;
+  --vp-c-bg: #192127;
+  --vp-c-text-1: #edf4f7;
+  --vp-c-text-2: #b0bfc8;
+}
+
+.VPSidebarItem.level-1.is-active > .item {
+  background: var(--vp-c-brand-soft);
+  border-radius: 6px;
+  padding-inline: 10px;
+  margin-inline: -10px;
+  width: calc(100% + 20px);
+}
+
+.vp-doc h1 + p {
+  font-size: 1.125rem;
+  line-height: 1.65;
+  color: var(--vp-c-text-2);
+}
