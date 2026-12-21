@@ -46,7 +46,9 @@ type FieldError<W extends Workflow, Name extends string, O extends On, K, V> =
   K extends keyof Rule
     ? [V] extends [Single<V> & Required<Rule>[K]]
       ? K extends keyof ForbiddenPairs
+        // oxlint-disable-next-line typescript/no-unnecessary-template-expression -- normalizes string enum members to literal strings
         ? `${V & string}` extends Name ? "A relation requires distinct operations"
+          // oxlint-disable-next-line typescript/no-unnecessary-template-expression -- normalizes string enum members to literal strings
           : Failure<Relation<W, Name, `${V & string}`, O, ForbiddenPairs[K]>>
         : K extends "never" ? Failure<Check<W, Name, O, 0, "never">>
         : V extends number ? CountError<W, Name, O, K, V> : never
@@ -76,8 +78,8 @@ export interface Verification<Rules extends Record<string, Rule>> {
   <I extends Input>(self: VerifyInput<I, Rules>): Checked<Unwrap<I>>
 }
 
-type Suggestions<Names extends string> = {
-  [Name in Names]?: Rule<Exclude<Names, Name>>
+type Suggestions<OpNames extends string> = {
+  [Name in OpNames]?: Rule<Exclude<OpNames, Name>>
 }
 
 /** Verify every named requirement for one run of a tracked workflow. */
@@ -99,12 +101,12 @@ type AssertionLabel<Name extends string, O, Args extends unknown[]> =
 type SelectedOn<O extends On, Args extends unknown[]> = undefined extends Args[0] ? O | "all" : O
 
 /** A reusable pipe step. Naming it lets consumers export rules in declarations. */
-export interface Assertion<Name extends string, O extends On, Allowed extends number | Range, Rule extends string> {
-  <I extends Input>(self: Inspectable<I> & Check<Inspected<I>, Name, O, Allowed, Rule>): Checked<Unwrap<I>>
+export interface Assertion<Name extends string, O extends On, Allowed extends number | Range, Description extends string> {
+  <I extends Input>(self: Inspectable<I> & Check<Inspected<I>, Name, O, Allowed, Description>): Checked<Unwrap<I>>
 }
 
-function assertion<Name extends string, O extends On, Allowed extends number | Range, Rule extends string>():
-  Assertion<Name, O, Allowed, Rule> {
+function assertion<Name extends string, O extends On, Allowed extends number | Range, Description extends string>():
+  Assertion<Name, O, Allowed, Description> {
   return checked
 }
 

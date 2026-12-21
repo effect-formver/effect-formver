@@ -314,16 +314,16 @@ it.effect("children inherit the observer alongside a caller's supervisor", () =>
   }))
 
 it("invalid runtime rules fail before executing a workflow", () => {
-  expect(() => V.audit({ a: { exactly: -1 } })).toThrow()
-  expect(() => V.enforce({ a: { before: "a" } })).toThrow()
-  expect(() => V.audit(JSON.parse('{"a":{"excatly":1}}'))).toThrow()
-  expect(() => V.enforce({ a: { on: "success" } })).toThrow()
+  expect(() => V.audit({ a: { exactly: -1 } })).toThrow("exactly requires a non-negative safe integer")
+  expect(() => V.enforce({ a: { before: "a" } })).toThrow("Invalid before target")
+  expect(() => V.audit(JSON.parse('{"a":{"excatly":1}}'))).toThrow("Unknown rule excatly")
+  expect(() => V.enforce({ a: { on: "success" } })).toThrow("Missing rule for a")
   // An object literal with this special key changes the prototype and
   // has no enumerable rules. A computed key is tested below.
-  expect(() => V.enforce({ __proto__: { never: true } })).toThrow()
-  expect(() => V.audit(Object.create({ a: { atMost: 0 } }))).toThrow()
-  expect(() => V.enforce({ a: { atMost: 1, [Symbol()]: true } })).toThrow()
-  expect(() => V.audit(Object.defineProperty({}, "a", { value: { never: true } }))).toThrow()
+  expect(() => V.enforce({ __proto__: { never: true } })).toThrow("Expected a plain object with enumerable string keys")
+  expect(() => V.audit(Object.create({ a: { atMost: 0 } }))).toThrow("Expected a plain object with enumerable string keys")
+  expect(() => V.enforce({ a: { atMost: 1, [Symbol()]: true } })).toThrow("Expected a plain object with enumerable string keys")
+  expect(() => V.audit(Object.defineProperty({}, "a", { value: { never: true } }))).toThrow("Expected a plain object with enumerable string keys")
 })
 
 it.effect("verification failures can be handled by tag without catching the original error", () =>
@@ -378,5 +378,5 @@ it.effect("rule snapshots and counts support labels that overlap object properti
     expect(report.violations).toEqual([])
     expect(report.counts.__proto__).toBe(1)
     expect(report.counts.constructor).toBe(1)
-    expect(report.counts.toString).toBeUndefined()
+    expect(Reflect.get(report.counts, "toString")).toBeUndefined()
   }))

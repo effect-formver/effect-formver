@@ -17,15 +17,15 @@ export type Outcomes = { success: Counts; failure: Counts }
 type BroadName<N extends string> = N extends string ? {} extends Record<N, 1> ? N : never : never
 export type Get<C, Name> = C extends Counts ? Name extends keyof C ? C[Name] : [] : never
 /** Opaque path evidence retained when a consumer exports a workflow. */
-export type History<T, Names extends string = string> = {
+export type History<T, Labels extends string = string> = {
   readonly [events]: T
-  readonly [labels]: Names
+  readonly [labels]: Labels
 }
 // A structural annotation can retain history while dropping count fields.
 // Every original label needs a concrete key. An index signature alone
 // would also claim a count for absent labels.
-export type EventOf<C> = C extends History<infer T, infer Names>
-  ? [BroadName<Keys<C>>] extends [never] ? [Names] extends [keyof C] ? T : unknown : unknown
+export type EventOf<C> = C extends History<infer T, infer Labels>
+  ? [BroadName<Keys<C>>] extends [never] ? [Labels] extends [keyof C] ? T : unknown : unknown
   : unknown
 
 // keyof on a union would drop labels absent from any early exit.

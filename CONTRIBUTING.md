@@ -4,6 +4,7 @@ Use Bun 1.4.5 and Node.js 24. Run these commands from the repository root.
 
 ```sh
 bun install --frozen-lockfile
+bun run lint       # Oxlint with type-aware Effect rules
 bun run test       # Vitest and TypeScript checks
 bun run docs:dev   # local documentation
 ```

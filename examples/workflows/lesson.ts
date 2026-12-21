@@ -43,12 +43,12 @@ console.log(result, attempts)
   // #region label
   const charge = V.operation("charge")
   // #endregion label
-  payment.pipe(charge, V.andThen(save), V.retry({ times: 1 }))
+  void payment.pipe(charge, V.andThen(save), V.retry({ times: 1 }))
 }
 
 // @ts-expect-error Retrying both steps can charge twice.
 // #region retryAll
-payment.pipe(charge, V.andThen(save)).pipe(V.retry({ times: 1 }))
+payment.pipe(charge, V.andThen(save), V.retry({ times: 1 }))
 // #endregion retryAll
 
 // @ts-expect-error A decline skips the save.

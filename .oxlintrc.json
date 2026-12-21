@@ -1,0 +1,85 @@
+{
+  "$schema": "./node_modules/@effect/tsgo/oxlint-schema.json",
+  "extends": [
+    "./node_modules/@effect/tsgo/oxlint-presets/recommended.json"
+  ],
+  "plugins": [
+    "eslint",
+    "typescript",
+    "unicorn",
+    "oxc",
+    "effecttsgo"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "rules": {
+    "no-underscore-dangle": ["warn", { "allow": ["_tag"] }],
+    "effecttsgo/any-unknown-in-error-context": "off"
+  },
+  "ignorePatterns": [
+    "dist/**",
+    "docs/.vitepress/cache/**",
+    "docs/.vitepress/dist/**"
+  ],
+  "overrides": [
+    {
+      "files": ["test/**/*.test.ts"],
+      "plugins": ["vitest"],
+      "rules": {
+        "effecttsgo/unstable-api-usage": "off",
+        "vitest/no-standalone-expect": [
+          "error",
+          {
+            "additionalTestBlockFunctions": [
+              "it.effect",
+              "it.effect.prop",
+              "it.prop",
+              "it.scoped",
+              "it.live"
+            ]
+          }
+        ],
+        "vitest/expect-expect": [
+          "error",
+          {
+            "assertFunctionNames": [
+              "expect",
+              "expectTypeOf",
+              "assert",
+              "assertType",
+              "checkTypes",
+              "checkBudget"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["test/audit.test.ts", "test/audit.property.test.ts"],
+      "rules": {
+        "effecttsgo/experimental-api-usage": "off"
+      }
+    },
+    {
+      "files": ["test/**/*.types.ts"],
+      "rules": {
+        "effecttsgo/floating-effect": "off",
+        "effecttsgo/missing-effect-error": "off",
+        "effecttsgo/missing-effect-context": "off",
+        "typescript/no-unsafe-enum-assignment": "off"
+      }
+    },
+    {
+      "files": ["examples/workflows/lesson.ts", "examples/workflows/compare.ts"],
+      "rules": {
+        "no-shadow": "off"
+      }
+    },
+    {
+      "files": ["docs/.vitepress/**/*.vue"],
+      "plugins": ["vue"]
+    }
+  ]
+}
