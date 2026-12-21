@@ -9,9 +9,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -22,3 +27,9 @@ jobs:
       - run: bun run lint
       - run: bun run test
       - run: bun run build
+      - name: Run examples
+        run: |
+          set -euo pipefail
+          for file in examples/workflows/*.ts examples/assertions/*.ts; do
+            bun "$file"
+          done
