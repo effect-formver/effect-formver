@@ -8,7 +8,7 @@ declare const unlock: Effect.Effect<void, never, "lock">
 const charge = payment.pipe(V.operation("charge", { atMost: 1 }))
 const release = unlock.pipe(V.operation("release", { atMost: 1 }))
 const checkout = charge.pipe(
-  V.map(payment => payment.id),
+  V.map(paid => paid.id),
   V.tap(id => audit(id).pipe(V.operation("audit"))),
   V.ensuring(release),
 )
@@ -42,7 +42,7 @@ read.pipe(V.ensuring(release), V.retry({ times: 1 }))
 const failed = read.pipe(V.tap(() => Effect.fail("stop").pipe(V.operation("stop"))))
 expectTypeOf<V.Infer<typeof failed>["outcomes"]>().toEqualTypeOf<"failure">()
 
-const toId = V.map((payment: { id: number }) => payment.id)
+const toId = V.map((paid: { id: number }) => paid.id)
 const record = V.tap((id: number) => audit(id).pipe(V.operation("audit")))
 expectTypeOf(charge.pipe(toId, record, V.ensuring(release))).toEqualTypeOf<typeof checkout>()
 

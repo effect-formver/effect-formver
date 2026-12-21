@@ -121,12 +121,12 @@ export class Ledger {
     const { operation, rule } = check
     const entry = this.entries.get(operation)
     if ("expected" in check) {
-      if (next !== undefined && operation !== next) return
+      if (next !== undefined && operation !== next) return undefined
       const actual = (entry?.count ?? 0) + (next === operation ? 1 : 0)
       const below = next === undefined && actual < check.expected && (rule === "atLeast" || rule === "exactly")
       const above = actual > check.expected && rule !== "atLeast"
       if (below || above) return { operation, rule: check.rule, expected: check.expected, actual }
-      return
+      return undefined
     }
     const { target } = check
     const other = this.entries.get(target)
@@ -136,6 +136,7 @@ export class Ledger {
       : rule === "implies" ? next === undefined && first !== undefined && second === undefined
       : first !== undefined && second !== undefined
     if (failed) return { operation, rule: check.rule, target }
+    return undefined
   }
 
   finish(outcome: AuditOutcome): AuditSummary {

@@ -58,9 +58,9 @@ export interface AndThen<R extends Workflow> {
 }
 
 /** Run next on success. Both sides contribute to the upper bound. */
-export function andThen<R extends Workflow>(next: R & Known<Evidence<R>>): AndThen<R> {
-  return <L extends Workflow>(self: Compose<L, Sequenced<L, R>>) =>
-    Effect.flatMap(self, () => next) as Sequenced<L, R>
+export function andThen<R extends Workflow>(next: R & Known<Evidence<R>>): AndThen<R>
+export function andThen(next: Workflow): unknown {
+  return (self: AnyEffect) => Effect.flatMap(self, () => next)
 }
 
 // A fixed finalizer follows either modeled completion. Keep alternatives
@@ -82,9 +82,9 @@ export interface Ensuring<R extends Workflow<unknown, never>> {
 }
 
 /** Run tracked, infallible cleanup while preserving the original result. */
-export function ensuring<R extends Workflow<unknown, never>>(finalizer: R & Known<Evidence<R>>): Ensuring<R> {
-  return <L extends Workflow>(self: Compose<L, Ensured<L, R>>) =>
-    Effect.ensuring(self, finalizer) as Ensured<L, R>
+export function ensuring<R extends Workflow<unknown, never>>(finalizer: R & Known<Evidence<R>>): Ensuring<R>
+export function ensuring(finalizer: Workflow<unknown, never>): unknown {
+  return (self: AnyEffect) => Effect.ensuring(self, finalizer)
 }
 
 type FlatMapped<L extends Workflow, R extends Workflow> = Sequenced<L, R, Dynamic<R>>

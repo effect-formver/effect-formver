@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import type { Compose, Known } from "#formver/internal/checks"
 import type {
-  CompactChoices, Contract, Contracts, Dynamic, Evidence, Inline, Outcomes, Paths, Sequence, Trace, TraceOf, Tracked, Workflow,
+  AnyEffect, CompactChoices, Contract, Contracts, Dynamic, Evidence, Inline, Outcomes, Paths, Sequence, Trace, TraceOf, Tracked, Workflow,
 } from "#formver/internal/model"
 
 // Keep the two histories separate while the same boolean is in scope.
@@ -81,8 +81,7 @@ type Ended<W extends Active> = Tracked<
 >
 
 /** Return the last branch result while retaining the correlated histories. */
-export function endDecision<W extends Active>(
-  self: W & Known<Evidence<W>>,
-): Ended<W> {
-  return Effect.map(self, choice => choice.value) as Ended<W>
+export function endDecision<W extends Active>(self: W & Known<Evidence<W>>): Ended<W>
+export function endDecision(self: Active): AnyEffect {
+  return Effect.map(self, choice => choice.value)
 }

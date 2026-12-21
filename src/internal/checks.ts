@@ -58,11 +58,11 @@ export type Compose<L extends Workflow, Result extends Workflow, Next extends Wo
     ? { error: "Expected a tracked workflow, received any" }
     : Validate<NoInfer<Result>>)
 
-export type Check<W extends Workflow, Name extends string, O extends On, Allowed extends number | Range, Rule extends string> =
+export type Check<W extends Workflow, Name extends string, O extends On, Allowed extends number | Range, Description extends string> =
   Name extends Names<W> | ([Allowed] extends [0 | [0, 0]] ? string : never)
     ? [MissingOutcome<W, O>] extends [never]
       ? [Outside<Totals<W, Name, O>, Allowed>] extends [never] ? unknown
-        : { error: `${Name} may run ${Outside<Totals<W, Name, O>, Allowed>} times (${Rule})` }
+        : { error: `${Name} may run ${Outside<Totals<W, Name, O>, Allowed>} times (${Description})` }
       : { error: `No completion for ${MissingOutcome<W, O>}` }
     : { error: `Unknown operation: ${Name}` }
 

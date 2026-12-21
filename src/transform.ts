@@ -61,8 +61,9 @@ export function mapError<E, E2>(f: (error: E) => E2): unknown {
 }
 
 /** Move typed failures to defects. Only the original successes can complete normally. */
-export function orDie<W extends Workflow>(self: W & Known<Evidence<W>>): ErrorMapped<W, never> {
-  return Effect.orDie(self) as ErrorMapped<W, never>
+export function orDie<W extends Workflow>(self: W & Known<Evidence<W>>): ErrorMapped<W, never>
+export function orDie(self: Workflow): AnyEffect {
+  return Effect.orDie(self)
 }
 
 type Captured<P extends Outcomes> = P extends Outcomes ? { success: P[keyof Outcomes]; failure: never } : never
@@ -72,8 +73,9 @@ type ResultWorkflow<W extends Workflow> = Tracked<
 >
 
 /** Capture a typed error as a Result. Defects and interruption still propagate. */
-export function result<W extends Workflow>(self: W & Known<Evidence<W>>): ResultWorkflow<W> {
-  return Effect.result(self) as ResultWorkflow<W>
+export function result<W extends Workflow>(self: W & Known<Evidence<W>>): ResultWorkflow<W>
+export function result(self: Workflow): AnyEffect {
+  return Effect.result(self)
 }
 
 type Provided<W extends Workflow, I> = Tracked<

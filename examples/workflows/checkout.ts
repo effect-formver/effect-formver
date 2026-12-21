@@ -20,7 +20,7 @@ function saveReceipt(id: string) {
 
 export const checkout = payment.pipe(
   charge,
-  V.flatMap(payment => saveReceipt(payment.id)),
+  V.flatMap(paid => saveReceipt(paid.id)),
   // A decline skips save. Require a save only for a successful checkout.
   V.verify({ save: { atLeast: 1, on: "success" } }),
 )

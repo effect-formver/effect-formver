@@ -2,7 +2,7 @@ import { Effect } from "effect"
 import type { Multiply, Tally } from "#formver/internal/arithmetic"
 import type { Compose, LiteralOption } from "#formver/internal/checks"
 import type {
-  Add, Compact, Contract, Contracts, Counts, EventOf, Get, History, Keys, Outcomes, Paths,
+  Add, AnyEffect, Compact, Contract, Contracts, Counts, EventOf, Get, History, Keys, Outcomes, Paths,
   Trace, TraceLength, Tracked, Workflow,
 } from "#formver/internal/model"
 
@@ -44,11 +44,11 @@ export interface Retry<Times extends number> {
 }
 
 /** Retry typed failures up to times additional times. Keep times a literal. */
-export function retry<const Times extends number>({ times }: LiteralOption<"times", Times>): Retry<Times> {
+export function retry<const Times extends number>({ times }: LiteralOption<"times", Times>): Retry<Times>
+export function retry({ times }: { times: number }): unknown {
   // Effect treats an omitted count as unbounded. Check untyped callers too.
   if (!Number.isSafeInteger(times) || times < 0) {
     throw new TypeError("A retry count must be a non-negative safe integer")
   }
-  return <W extends Workflow>(self: Compose<W, RetriedWorkflow<W, Times>>) =>
-    Effect.retry(self, { times }) as RetriedWorkflow<W, Times>
+  return (self: AnyEffect) => Effect.retry(self, { times })
 }

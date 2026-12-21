@@ -84,10 +84,10 @@ batch.pipe(V.assertImplies("save", "charge"), Effect.retry({ times: 1 }))
 
 // Named pipe steps infer their inputs from the callback and preserve the
 // specific upstream labels, errors and services when applied.
-const savePayment = V.flatMap((payment: { id: number }) => receipt(payment.id).pipe(V.operation("save")))
+const savePayment = V.flatMap((paid: { id: number }) => receipt(paid.id).pipe(V.operation("save")))
 const notify = V.catch((reason: "declined" | "offline") => Effect.succeed(reason).pipe(V.operation("notify")))
 const handle = V.matchEffect({
-  onSuccess: (payment: { id: number }) => receipt(payment.id).pipe(V.operation("save")),
+  onSuccess: (paid: { id: number }) => receipt(paid.id).pipe(V.operation("save")),
   onFailure: (reason: "declined") => Effect.succeed(reason).pipe(V.operation("notify")),
 })
 const recovered = charge.pipe(savePayment, notify)
