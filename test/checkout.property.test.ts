@@ -12,16 +12,20 @@ const Plan = Schema.Tuple([Attempt, Attempt, Attempt])
 function checkCheckout(plan: typeof Plan.Type) {
   return Effect.gen(function* () {
     const calls: string[] = []
-    let round = -1
+    let round = 0
+    let current = plan[0]
     let saveIndex = 0
     const charge = Effect.suspend(() => {
       calls.push("charge")
       saveIndex = 0
-      return plan[++round].approved ? Effect.succeed("paid") : Effect.fail("declined")
+      const next = plan[round++]
+      if (!next) throw new Error("Unexpected extra attempt")
+      current = next
+      return current.approved ? Effect.succeed("paid") : Effect.fail("declined")
     }).pipe(V.operation("charge"))
     const save = Effect.suspend(() => {
       calls.push("save")
-      return plan[round].saves[saveIndex++] ? Effect.succeed("saved") : Effect.fail("offline")
+      return current.saves[saveIndex++] ? Effect.succeed("saved") : Effect.fail("offline")
     }).pipe(V.operation("save"))
 
     const checkout = charge.pipe(

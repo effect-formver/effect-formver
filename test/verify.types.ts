@@ -70,3 +70,13 @@ declare const alternatives:
   | { save: { atMost: 2 }; charge: { never: true } }
 // @ts-expect-error A shared passing rule cannot mask another branch's violation.
 checkout.pipe(V.verify(alternatives))
+
+// A helper may check only one branch before returning it to the caller.
+declare const fastPath: boolean
+const mixed = fastPath ? send : send.pipe(V.andThen(send), V.assertExactly("send", 2))
+V.assertAtLeast("send", 1)(mixed)
+mixed.pipe(V.verify({ send: { atLeast: 1, atMost: 2 } }))
+// @ts-expect-error The checked branch can still run send twice.
+V.assertAtMost("send", 1)(mixed)
+// @ts-expect-error The open branch only sends once.
+mixed.pipe(V.verify({ send: { exactly: 2 } }))
