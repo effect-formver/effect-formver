@@ -1,6 +1,6 @@
 {
   "name": "@effect-formver/effect-formver",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "description": "Check call counts and execution order in Effect workflows at compile time or guard a single run.",
   "license": "MIT",
   "private": true,
@@ -20,7 +20,10 @@
   "imports": {
     "#formver/*": "./src/*.ts"
   },
-  "files": ["src", "examples"],
+  "files": [
+    "src",
+    "examples"
+  ],
   "packageManager": "bun@1.4.5",
   "scripts": {
     "build": "bun --bun vite build && tsc -p tsconfig.build.json",
