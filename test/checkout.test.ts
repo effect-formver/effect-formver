@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 it.effect("charges once and passes the payment ID to both save attempts", () =>
   Effect.gen(function* () {

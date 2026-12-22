@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 const Attempt = Schema.Struct({ cached: Schema.Boolean, fail: Schema.Boolean })
 const Plan = Schema.Tuple([Attempt, Attempt, Attempt])

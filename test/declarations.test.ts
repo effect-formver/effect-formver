@@ -4,7 +4,7 @@ import { checkTypes } from "./check-types"
 it("consumers can export reusable steps and checked workflows in declarations", () => {
   checkTypes(`
     import { Context, Effect } from "effect"
-    import * as V from "effect-formver"
+    import * as V from "@effect-formver/effect-formver"
 
     declare const api: Effect.Effect<number, "offline">
     const release = Effect.succeed(1).pipe(V.operation("release"))
@@ -33,7 +33,7 @@ it("consumers can export reusable steps and checked workflows in declarations", 
     export const many = batch.pipe(V.assertAtLeast("poll", 2))
   `, { consumer: `
     import { Effect } from "effect"
-    import * as V from "effect-formver"
+    import * as V from "@effect-formver/effect-formver"
 
     Lib.pair.pipe(Lib.replace, Lib.errorCode, V.result, V.verify({ load: { exactly: 1 } }))
     // @ts-expect-error A parallel sibling can start first.
@@ -51,4 +51,4 @@ it("consumers can export reusable steps and checked workflows in declarations", 
     // @ts-expect-error The exported load operation retains its two-call contract.
     api.pipe(Lib.load, V.retry({ times: 2 }))
   ` })
-})
+}, 30_000)

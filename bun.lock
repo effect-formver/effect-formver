@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "effect-formver",
+      "name": "@effect-formver/effect-formver",
       "dependencies": {
         "effect": "4.2.1",
       },

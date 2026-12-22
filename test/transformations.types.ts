@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { expectTypeOf } from "vitest"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 declare const payment: Effect.Effect<{ id: number }, "declined", "gateway">
 declare const audit: (id: number) => Effect.Effect<void, "offline", "log">

@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Result, Schema } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 it.effect("parallel starts both children and reports failures in input order", () =>
   Effect.gen(function* () {

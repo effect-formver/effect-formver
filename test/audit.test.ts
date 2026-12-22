@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest"
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Result, Scope, Supervisor, Tracer } from "effect"
 import { TestClock } from "effect/testing"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 it.effect("audit sees native retries, including a declared budget erased from the type", () =>
   Effect.gen(function* () {

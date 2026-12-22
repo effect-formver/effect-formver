@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 // A decline skips both save and refund. Only recover failures of the save.
 for (const plan of ["decline", "offline", "ok"]) {

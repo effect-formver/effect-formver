@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 import { checkTypes } from "./check-types"
 
 const Shape = Schema.Struct({
@@ -86,7 +86,7 @@ it.effect.prop("compiler rules agree with executions of generated workflows", { 
     checkTypes(`
       import { Effect } from "effect"
       import { expectTypeOf } from "vitest"
-      import * as V from "effect-formver"
+      import * as V from "@effect-formver/effect-formver"
       declare const leaf: Effect.Effect<string, string>
       const save = leaf.pipe(V.operation("save"))
       const notify = leaf.pipe(V.operation("notify"))

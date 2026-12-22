@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 it("untyped retry options cannot turn a finite workflow into an unlimited retry", () => {
   for (const times of [undefined, -1, 0.5, "2", NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {

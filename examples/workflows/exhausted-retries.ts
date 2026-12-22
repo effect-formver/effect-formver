@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 let attempts = 0
 const read = Effect.suspend(() => {

@@ -63,4 +63,4 @@ For more complex tracked workflows, see how to [release resources after retries]
 
 [Run the examples](./quickstart) with Bun and TypeScript 7. The comparison above shows four prewritten cases checked during the docs build. Changing the controls selects an example without running a compiler or making a payment in your browser.
 
-Coding agents can use the [site index](/llms.txt) to find documentation. The installed package includes a usage guide at `node_modules/effect-formver/AGENTS.md`.
+Coding agents can use the [site index](/llms.txt) to find documentation. The installed package includes a usage guide at `node_modules/@effect-formver/effect-formver/AGENTS.md`.

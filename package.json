@@ -1,9 +1,21 @@
 {
-  "name": "effect-formver",
-  "version": "0.1.0-alpha",
+  "name": "@effect-formver/effect-formver",
+  "version": "0.1.0-alpha.0",
+  "description": "Check call counts and execution order in Effect workflows at compile time or guard a single run.",
   "license": "MIT",
   "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/effect-formver/effect-formver.git"
+  },
+  "homepage": "https://effect-formver.github.io/effect-formver/",
+  "bugs": {
+    "url": "https://github.com/effect-formver/effect-formver/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": "./src/index.ts",
   "imports": {
     "#formver/*": "./src/*.ts"

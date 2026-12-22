@@ -26,7 +26,7 @@ Each retry adds attempts after a typed failure. A fallible leaf with two nested 
 
 ```ts
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 declare const request: Effect.Effect<string, "offline">
 const batch = request.pipe(

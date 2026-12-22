@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { expectTypeOf } from "vitest"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 declare const read: Effect.Effect<number, "offline", "db">
 declare const send: Effect.Effect<string, "busy", "queue">

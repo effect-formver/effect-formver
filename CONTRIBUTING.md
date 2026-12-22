@@ -25,7 +25,21 @@ Run `bun run build` to create the package in `dist/`. Bun runs Vite in library m
 
 TypeScript emits the full declaration tree under `dist/types/`. Source imports use `#formver/*` to reach `src/*.ts`. The package maps those same imports to `types/*.d.ts` for consumers. The bundled JavaScript must contain no unresolved `#formver/` imports.
 
-Run `bun run pack:library` to rebuild and create a local tarball in `dist/`. The package inherits the root version and private flag. Test the tarball in a separate project with NodeNext resolution and `skipLibCheck: false`. Check a valid workflow and an unsafe retry. The [declaration test](test/declarations.test.ts) checks re-exported steps against a source copy, so it cannot detect missing files in the archive.
+Run `bun run pack:library` to rebuild and create a local tarball in `dist/`. The root `package.json` stays `private: true` to prevent accidental publishing from the repository root, while `dist/package.json` omits `private` and carries the npm publish and repository metadata. Test the tarball in a separate project with NodeNext resolution and `skipLibCheck: false`. Check a valid workflow and an unsafe retry. The [declaration test](test/declarations.test.ts) checks re-exported steps against a source copy, so it cannot detect missing files in the archive.
+
+## Releases
+
+[Release Please](release-please-config.json) automates version bumps, `CHANGELOG.md` updates, tags, and GitHub Releases from Conventional Commits (`feat:`, `fix:`, `feat!:`) on `main`.
+
+1. Merge commits using Conventional Commits into `main`. The [CI workflow](.github/workflows/ci.yml) runs `release-please-action` and opens or updates a Release PR.
+2. Merge the Release PR to cut the git tag and GitHub Release. The `publish` job in the same workflow builds `dist/` from the commit that passed CI, verifies that the published GitHub Release, tag, and built version match that commit, and publishes `@effect-formver/effect-formver` to npm via [Trusted Publishing](https://docs.npmjs.com/trusted-publishers) (OIDC with provenance, no `NPM_TOKEN` secret).
+
+One-time repository and npm setup:
+
+- In GitHub **Settings → Actions → General → Workflow permissions** (at the org and repository level), enable **Allow GitHub Actions to create and approve pull requests** so Release Please can open Release PRs with `GITHUB_TOKEN`.
+- On npmjs.com, under `@effect-formver/effect-formver` **Settings → Trusted Publisher**, add GitHub Actions with owner `effect-formver`, repository `effect-formver`, and workflow filename `ci.yml`, enable **Allow `npm publish`**, and complete a CI publish within two days to validate the connection.
+
+If publishing fails after a GitHub Release is created, use **Re-run failed jobs** on that workflow run. If an older CI run created the tag while a release PR was merging, run **CI** via **Run workflow** (`workflow_dispatch`) against the `v*` tag to test and publish that exact commit.
 
 ## Property tests
 

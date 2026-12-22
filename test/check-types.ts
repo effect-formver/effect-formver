@@ -43,7 +43,7 @@ export function checkTypes(source: string, options: { consumer?: string } = {}) 
       // A self-reference can hide accidental dependencies on private source
       // files in emitted declarations. Import a copy as an installed package.
       writeFile(`${dir}/package.json`, JSON.stringify({ type: "module" }))
-      const lib = `${dir}/node_modules/effect-formver`
+      const lib = `${dir}/node_modules/@effect-formver/effect-formver`
       run(["mkdir", "-p", lib], root)
       run(["cp", "-R", `${root}/src`, `${lib}/src`], root)
       run(["cp", `${root}/package.json`, `${lib}/package.json`], root)

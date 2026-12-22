@@ -1,6 +1,6 @@
 import { Effect, type Types } from "effect"
 import { expectTypeOf } from "vitest"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 declare const attempt: Effect.Effect<string, "timeout">
 const read = attempt.pipe(V.operation("read"))

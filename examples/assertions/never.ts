@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 for (const address of ["", "hello@example.com"]) {
   const validate = Effect.suspend(() =>

@@ -57,7 +57,7 @@ it("packed library builds cleanly and works in an isolated NodeNext project", as
     const tarballs = Array.from(new Bun.Glob("*.tgz").scanSync(pkgDir))
     expect(tarballs).toHaveLength(1)
 
-    const installedPkgDir = `${consumerDir}/node_modules/effect-formver`
+    const installedPkgDir = `${consumerDir}/node_modules/@effect-formver/effect-formver`
     run(["mkdir", "-p", installedPkgDir], tmp)
     run(["tar", "-xzf", `${pkgDir}/${tarballs[0]}`, "--strip-components=1", "-C", installedPkgDir], tmp)
 
@@ -84,7 +84,7 @@ it("packed library builds cleanly and works in an isolated NodeNext project", as
     }))
     await Bun.write(`${consumerDir}/check.ts`, `
       import { Effect } from "effect"
-      import * as V from "effect-formver"
+      import * as V from "@effect-formver/effect-formver"
 
       const charge = Effect.succeed("paid").pipe(V.operation("charge", { atMost: 1 }))
       let attempts = 0

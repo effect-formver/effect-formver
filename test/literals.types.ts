@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { expectTypeOf } from "vitest"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 enum Op { Charge = "charge", Save = "save" }
 const charge = Effect.succeed(1).pipe(V.operation(Op.Charge, { atMost: 1 }))

@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import { Context, Effect, Exit, Fiber, Result, Schema, Scope, Supervisor, Tracer } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 const Plan = Schema.Struct({
   calls: Schema.Array(Schema.Literals(["open", "write", "close"])).check(Schema.isMaxLength(24)),

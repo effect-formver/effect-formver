@@ -1,6 +1,6 @@
 # Run the examples
 
-This checkout contains the private `0.1.0-alpha` build. Run the examples from the repository root so the import from `"effect-formver"` resolves to the local source.
+Run the examples from the repository root so imports from `"@effect-formver/effect-formver"` resolve to the local source. To install the pre-release package in another project, run `bun add @effect-formver/effect-formver@alpha effect` or `npm install @effect-formver/effect-formver@alpha effect`.
 
 ## Set up
 

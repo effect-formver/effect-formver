@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 const profile = Effect.succeed("Ada").pipe(V.operation("profile"))
 const unread = Effect.succeed(3).pipe(V.operation("unread"))

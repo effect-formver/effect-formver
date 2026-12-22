@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 // Release after either modeled outcome of use. A busy resource still fails.
 for (const available of [true, false]) {

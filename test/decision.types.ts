@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { expectTypeOf } from "vitest"
-import * as V from "effect-formver"
+import * as V from "@effect-formver/effect-formver"
 
 declare const config: Effect.Effect<{ offline: boolean; id: number }, "config", "env">
 declare const cache: (id: number) => Effect.Effect<string, "miss", "disk">
